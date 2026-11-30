@@ -483,3 +483,53 @@ def test_numbax_simplex2d_pixel_is_noise_at_row_over_rows_column_over_columns(
                 frequency *= 2.0
             want[r, c] = min(1.0, max(0.0, (total / max_value + 1.0) * 0.5))
     np.testing.assert_allclose(out, want, atol=1e-6)
+
+
+#: Backends whose simplex3d does not fill the volume (docs/BUGS.md B21, B22).
+SIMPLEX3D_PARTIAL = {"metal": "B21", "cuda": "B22"}
+
+
+@pytest.mark.parametrize("backend", [b for b in get_test_backends() if b != "numbax"])
+def test_simplex3d_device_has_the_numba_ports_values(backend, monkeypatch):
+    """A device's 3-D noise holds the values the numba port computes. NVIDIA's OpenCL read the
+    gradient table (a constant float3 array) with the wrong stride and made another field.
+
+    The comparison is of the sorted values, so it does not depend on how a backend lays the
+    volume out (docs/BUGS.md B23). A voxel beside a simplex boundary can land on either side
+    of it, which moves a few values by up to 0.002."""
+    if backend in SIMPLEX3D_PARTIAL:
+        pytest.xfail(
+            f"simplex3d leaves voxels unwritten on {backend}: docs/BUGS.md {SIMPLEX3D_PARTIAL[backend]}"
+        )
+    import importlib
+
+    import yapocis.lib.simplex as module
+
+    out = {}
+    for b in ("numbax", backend):
+        monkeypatch.setenv("YAPOCIS_BACKEND", b)
+        importlib.reload(module)
+        volume = module.Simplex().simplex3d(
+            40, 30, 10, seed=99, scale=6.0, offset=(-3.1, 2.2, 0.7), octaves=3
+        )
+        out[b] = np.sort(np.asarray(volume, dtype=np.float64).ravel())
+    assert out[backend].shape == out["numbax"].shape == (12000,)
+    assert np.abs(out[backend] - out["numbax"]).max() < 2e-3
+
+
+def test_no_constant_float3_tables_in_opencl_kernels():
+    """NVIDIA's OpenCL compiler indexes a constant float3 array with the wrong stride (it broke
+    3-D simplex noise). Tables of three-vectors are stored as float4."""
+    import re
+    from pathlib import Path
+
+    import yapocis.kernels
+
+    kernels = Path(yapocis.kernels.__file__).parent / "ocl"
+    declaration = re.compile(r"^\s*(__)?constant\s+(FLOAT3|float3)\b.*\[", re.MULTILINE)
+    found = [
+        p.name
+        for p in sorted(kernels.glob("*.mako"))
+        if declaration.search(p.read_text())
+    ]
+    assert found == []

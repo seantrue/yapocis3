@@ -290,3 +290,24 @@ if __name__ == "__main__":
     # Run smoke test
     test_fft_library_smoke()
     print("FFT library smoke test passed!")
+
+
+@pytest.mark.parametrize("backend", get_test_backends())
+@pytest.mark.parametrize("n", [512, 1000])
+def test_dft_path_matches_numpy(backend, n, monkeypatch):
+    """Sizes above 256 take the DFT path. Its angle is 2 pi (i k mod n) / n; computed as a
+    float product i k reaches n squared, and the result was off by up to 0.12 at n = 1000 (on
+    values near 500), differently on each device. Reduced in integers it is within 0.0004."""
+    monkeypatch.setenv("YAPOCIS_BACKEND", backend)
+    fft = FFT()
+    t = np.arange(n, dtype=np.float32) / np.float32(n)
+    signal = (
+        np.sin(2 * np.pi * 5 * t) + 0.3 * np.cos(37 * t) + 0.25j * np.sin(11 * t)
+    ).astype(np.complex64)
+    want = np.fft.fft(signal.astype(np.complex128))
+
+    got = np.asarray(fft.forward(signal)).astype(np.complex128)
+    assert np.abs(got - want).max() < 1e-3
+
+    back = np.asarray(fft.inverse(want.astype(np.complex64))).astype(np.complex128)
+    assert np.abs(back - signal).max() < 1e-5

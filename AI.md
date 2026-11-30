@@ -64,8 +64,26 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+  - ~85 lines of kernel templates, ~93 of tests, ~50 of BUGS.md and changelog: NVIDIA OpenCL's 3-D simplex table, the FFT's DFT angle on every GPU backend, CUDA's three-plane anisodiff layout (B18 to B20); B21 to B23 recorded (2026-11-30)
 
 ## Detailed Contributions
+
+### 2026-11-30: three kernel defects that only NVIDIA showed (Claude Fable 5.2)
+
+**Requested by the maintainer.** Three tests of the Rust library failed on the Linux test host (RTX 3080), on its main branch as well as on the colour-space branch. Asked what to do about them, the maintainer picked the option "Fix them now, before the colour pull requests merge". All three causes were in this repository's kernels.
+
+**What the AI did.**
+- **3-D simplex noise on NVIDIA OpenCL (B18).** Found by experiment on the card: build options made no difference, the gradient hash was right, and the output became right as soon as `constant float3 grad3[]` was declared `float4`. NVIDIA's compiler indexes a constant `float3` array with the wrong stride. `kernels/ocl/simplex.mako` now stores the table as `float4` and reads `.xyz` (~13 lines). Apple's OpenCL output is identical, bit for bit, before and after.
+- **The DFT path of the FFT (B19).** `fft1d` and `fft1d_batch` fall back to a direct DFT whose angle was a float32 product reaching n squared. Measured against float64 `numpy.fft.fft` before the change: up to 0.12 at 1,000 samples on values near 500, different on each device; numbax was right. The seven loops in the OpenCL, Metal and CUDA templates now keep `i k mod n` exactly in integers (~50 lines). After: every backend within 0.0004 at 512 and 1,000 samples.
+- **CUDA `filterImage3` (B20).** It took `float3 *` (12 bytes in CUDA, 16 in OpenCL and Metal). It now takes `float4 *` and touches three floats (~20 lines in `kernels/cuda/anisodiff.mako`). Two comments that said no single layout works on every backend were corrected.
+- **Tests** (~93 lines): the DFT path against `numpy.fft.fft` at 512 and 1,000 samples on every backend; a device's 3-D noise against the numba port's values; no `constant float3` array in any OpenCL kernel; `filterImage3` against `filterImage4`'s first three planes.
+- **Bugs recorded, not fixed** (`docs/BUGS.md` B21 to B23, ~20 lines): Metal's `simplex3d` writes 300 of 12,000 voxels, CUDA's leaves 300 a slice unwritten, and OpenCL stores x and y transposed relative to the documented volume. They were found by the same probe. The new 3-D test is an expected failure on Metal and CUDA and compares sorted values, so it does not depend on the layout.
+
+**Checked.** Mac (M4 Max; OpenCL, Metal, numbax): the whole suite without the performance tests, 1,392 passed, 29 skipped, 1 expected failure (B21). Linux test host (CUDA, NVIDIA OpenCL, numbax): the FFT, simplex, anisodiff and bundle-export tests, 223 passed, 1 expected failure (B22). The rustcpu backend was not run here: its port of the DFT is in the Rust library's matching change.
+
+**Defect in the AI's own work.** `ruff format` on the three test files also reformatted lines the change did not touch; caught reading the diff before the commit, and undone.
+
+**Not done.** B21 to B23. The spectrogram fixtures the Rust library vendors change with B19 and are re-recorded there.
 
 ### 2026-11-13: test-affected, run the tests a change can reach (Claude Opus 5.5)
 

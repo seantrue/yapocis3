@@ -31,17 +31,24 @@ Explanation by chatGPT 2023-02-15
 */
 
 /* Perona-Malik filter for 1,2,3,4 channel images*/
-%for planes in ["",2,3,4]:
+/* A three-plane pixel occupies four floats in the buffer, as OpenCL's and Metal's float3 does
+   (CUDA's own float3 is twelve bytes). The fourth float is neither read nor written. */
+#define LOAD3(p) make_float3((p).x, (p).y, (p).z)
 
+%for planes in ["",2,3,4]:
+<%
+    pixel = "float4" if planes == 3 else "FLOAT%s" % planes
+    load = "LOAD3" if planes == 3 else ""
+%>
 extern "C" __kernel
-void filterImage${planes}(int width, int height, FLOAT${planes} *input, float scale, float step_size, FLOAT${planes} *output)
+void filterImage${planes}(int width, int height, ${pixel} *input, float scale, float step_size, ${pixel} *output)
 {
     size_t i = get_global_id(0);
     if (i >= (size_t)width * height) return;
     int x = X(i);
     int y = Y(i);
     FLOAT${planes} CF;
-    FLOAT${planes} central = input[i];
+    FLOAT${planes} central = ${load}(input[i]);
 %if planes:
     FLOAT${planes} invscale = make_float${planes}_broadcast(1.0f/scale);
 %else:
@@ -49,10 +56,10 @@ void filterImage${planes}(int width, int height, FLOAT${planes} *input, float sc
 %endif
     // CUDA X(i) runs along height and Y(i) along width (helpers.mako)
     if ((0<x) && (x<(height-1)) && ((0<y) && (y<(width-1)))) {
-      FLOAT${planes} n = input[i+1];
-      FLOAT${planes} s = input[i-1];
-      FLOAT${planes} e = input[i-height];
-      FLOAT${planes} w = input[i+height];
+      FLOAT${planes} n = ${load}(input[i+1]);
+      FLOAT${planes} s = ${load}(input[i-1]);
+      FLOAT${planes} e = ${load}(input[i-height]);
+      FLOAT${planes} w = ${load}(input[i+height]);
       FLOAT${planes} di = n-central;
       CF = di*invscale;
       CF = ONE${planes}/(ONE${planes} + (CF * CF));
@@ -72,7 +79,13 @@ void filterImage${planes}(int width, int height, FLOAT${planes} *input, float sc
       accumulator *= step_size;
       central += accumulator;
     }
+%if planes == 3:
+    output[i].x = central.x;
+    output[i].y = central.y;
+    output[i].z = central.z;
+%else:
     output[i] = central;
+%endif
     barrier(CLK_GLOBAL_MEM_FENCE);
 }
 %endfor

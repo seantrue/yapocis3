@@ -41,9 +41,10 @@ from .bundle import Manifest, load_bundle_config
 # power-of-two sizes and explicit local sizes; the FFT library port has its own tests).
 SKIP = {"cnn", "vgg16", "graphics", "graphics4", "truetrace", "fft"}
 
-# Individual kernels the Python library layer never calls because their device
-# layout is not portable: float3 is 16 bytes on OpenCL/Metal and 12 on CUDA, so
-# the 3-plane anisodiff kernel reads past the buffer (lib/anisodiff.py pads to 4).
+# Individual kernels the Python library layer never calls: the 3-plane anisodiff
+# kernel reads four floats a pixel on every backend (a float3 is 16 bytes on
+# OpenCL and Metal, and the CUDA kernel reads float4 to match), so it reads past
+# a (W, H, 3) array (lib/anisodiff.py pads to 4 planes and uses filterImage4).
 SKIP_KERNELS = {("anisodiff", "filterImage3")}
 
 
