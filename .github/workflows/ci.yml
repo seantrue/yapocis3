@@ -15,7 +15,7 @@ env:
   # The yapocis-rs commit the yapocis_rs wheel is built from. Move it to a
   # merged yapocis-rs commit, never a branch.
   # yapocis-rs #25's merge (hash facade, §3.3): its program-cache key follows commonkit's switch.
-  YAPOCIS_RS_REF: e45f6e0e0b5e05ca7760470298308297882381ad
+  YAPOCIS_RS_REF: b3491d712cba4aeeaffd05f4af313dde5cf7dd1d
   PYTHON_VERSION: "3.13"
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_RELEASE_DEBUG: "0"

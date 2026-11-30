@@ -11,14 +11,14 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Reported: 2026-11-30
 - Report: (found while fixing B18) `Simplex().simplex3d(40, 30, 10, seed=99, scale=6.0, offset=(-3.1, 2.2, 0.7), octaves=3)` on Metal returns 300 voxels of noise and 11,700 zeros.
 - Context: Apple M4 Max. OpenCL on the same machine fills all 12,000 voxels. `simplex2d` agrees on every backend. The existing 3-D tests check shape, range and repeatability, which a mostly empty volume passes. `test_simplex3d_device_has_the_numba_ports_values[metal]` is an expected failure until this is fixed.
-- Issue: none
+- Issue: #115
 
 ### B22. CUDA `simplex3d` leaves 300 voxels of each z-slice unwritten
 
 - Reported: 2026-11-30
 - Report: (found while fixing B18) the same call as B21 on CUDA leaves 300 of the 1,200 voxels of every z-slice at 0.
 - Context: RTX 3080. `kernels/cuda/helpers.mako` has `X(addr) = addr % height` and `Y(addr) = addr / height`, where OpenCL and Metal have `X = addr / height` and `Y = addr % height`, and the kernel returns when `x >= width || y >= height`. For a 40 x 30 slice that test drops 300 work items. Not confirmed as the whole cause. `test_simplex3d_device_has_the_numba_ports_values[cuda]` is an expected failure until this is fixed.
-- Issue: none
+- Issue: #116
 
 ### B23. `simplex3d`: OpenCL stores x and y transposed relative to the documented `(depth, height, width)` volume
 
@@ -26,7 +26,7 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Report: (found while fixing B18) for a volume that is not square in x and y, OpenCL's output equals the numba port's only after its slices are read as `(width, height)` and transposed (then within 0.0012).
 - Context: the same call as B21: `out.reshape(10, 40, 30).transpose(0, 2, 1)` on OpenCL matches numbax's `(10, 30, 40)` volume. Only numbax has the layout `lib/simplex.py` documents. The Rust CPU port follows the OpenCL text, so it has the same layout. Square volumes hide it, and every 3-D test but the new one uses them. The new test compares sorted values so that it does not depend on this.
 - Open question: which is right, the documented layout or what OpenCL has always returned? Callers with non-square volumes may depend on either.
-- Issue: none
+- Issue: #117
 
 ### B16. Three console scripts fail on a plain `pip install yapocis`
 
