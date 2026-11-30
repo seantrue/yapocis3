@@ -84,6 +84,14 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
 
 **Not checked.** A machine whose only OpenCL is PoCL: the rule there is held by the tests with stand-in devices.
 
+### 2026-11-30: the Rust pin moved to the merged kernel fix; B21 to B23 filed (Claude Fable 5.2)
+
+**What the maintainer decided.** "merge 32,33,34" (the three yapocis-rs pull requests, the first of which carries this branch's kernel fixes and the CPU port's DFT) and, of the defects found on the way, "File all four".
+
+**What the AI did.** `YAPOCIS_RS_REF` in CI moves from `e45f6e0` to yapocis-rs main at `b3491d7` (the merge of #34, which contains #32 and #33): without it `test_dft_path_matches_numpy[rustcpu]` runs against the old CPU port and fails. `docs/BUGS.md` B21, B22 and B23 now carry their issues, #115, #116 and #117.
+
+**Not checked here.** CI on this branch was red before any test ran (the shared set-up step, yapocis-rs #35); the fix for that is yapocis-rs #36, not merged yet.
+
 ### 2026-11-30: three kernel defects that only NVIDIA showed (Claude Fable 5.2)
 
 **Requested by the maintainer.** Three tests of the Rust library failed on the Linux test host (RTX 3080), on its main branch as well as on the colour-space branch. Asked what to do about them, the maintainer picked the option "Fix them now, before the colour pull requests merge". All three causes were in this repository's kernels.
