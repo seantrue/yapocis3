@@ -128,10 +128,16 @@ __kernel void fft1d(
     } else {
         // Fallback to DFT for sizes > 1024
         float2 sum = (float2)(0.0f, 0.0f);
+        // The angle is 2 pi ((index k) mod n) / n. The product index k reaches n squared; as a
+        // float it loses its low bits, and each device's cos and sin reduce a large angle
+        // differently. `m` is the product reduced exactly, in integers.
+        uint m = 0;
         for (size_t k = 0; k < n; k++) {
-            float angle = -direction * M_2PI * gid * k / (float)n;
+            float angle = -direction * M_2PI * (float)m / (float)n;  // m = gid k mod n
             float2 w = (float2)(cos(angle), sin(angle));
             sum = cadd(sum, cmul(input[k], w));
+            m += (uint)gid;
+            if (m >= (uint)n) m -= (uint)n;
         }
 
         if (direction == -1) {
@@ -282,10 +288,16 @@ __kernel void fft1d_batch(
     } else {
         // Fallback to DFT for sizes > 256
         float2 sum = (float2)(0.0f, 0.0f);
+        // The angle is 2 pi ((index k) mod n) / n. The product index k reaches n squared; as a
+        // float it loses its low bits, and each device's cos and sin reduce a large angle
+        // differently. `m` is the product reduced exactly, in integers.
+        uint m = 0;
         for (size_t k = 0; k < n; k++) {
-            float angle = -direction * M_2PI * lid * k / (float)n;
+            float angle = -direction * M_2PI * (float)m / (float)n;  // m = lid k mod n
             float2 w = (float2)(cos(angle), sin(angle));
             sum = cadd(sum, cmul(input[batch_offset + k], w));
+            m += (uint)lid;
+            if (m >= (uint)n) m -= (uint)n;
         }
 
         if (direction == -1) {

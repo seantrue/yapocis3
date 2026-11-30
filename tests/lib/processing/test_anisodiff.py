@@ -195,3 +195,25 @@ def test_anisodiff_generator_matches_reference(backend, planes, monkeypatch):
         result = next(steps)
         assert result.shape == image.shape
         np.testing.assert_allclose(result, _perona_malik_reference(image, k), atol=1e-5)
+
+
+@pytest.mark.parametrize("backend", get_test_backends())
+def test_three_plane_kernel_reads_four_floats_a_pixel(backend, monkeypatch):
+    """filterImage3 takes a pixel as four floats on every backend, and diffuses the first three
+    as filterImage4 does. The CUDA kernel used to read twelve bytes a pixel, so the same buffer
+    gave other results there."""
+    import numpy as np
+
+    monkeypatch.setenv("YAPOCIS_BACKEND", backend)
+    aniso = Anisodiff()
+    rng = np.random.default_rng(3)
+    image = rng.random((48, 40, 4), dtype=np.float32)
+    three = np.asarray(
+        aniso.kmgr.filterImage3(image, 3.0, 0.2, global_size=48 * 40)
+    ).copy()
+    four = np.asarray(
+        aniso.kmgr.filterImage4(image, 3.0, 0.2, global_size=48 * 40)
+    ).copy()
+    assert three.shape == four.shape == image.shape
+    assert np.abs(three[..., :3] - four[..., :3]).max() < 1e-6
+    assert np.abs(four[..., :3] - image[..., :3]).max() > 1e-3
