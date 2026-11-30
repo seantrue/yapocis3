@@ -68,6 +68,22 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
 
 ## Detailed Contributions
 
+### 2026-11-30: PoCL is no longer the default (Claude Fable 5.2)
+
+**What the maintainer decided.** "Do not bother with PoCL -- revert to rustcpu if PoCL is the only OpenCL available." Asked whether the Python library should do the same (it always started on OpenCL), the maintainer chose: with no backend named and PoCL the only OpenCL device, use rustcpu when yapocis_rs is installed, and "without yapocis_rs fall back to the Numba backend".
+
+**What the AI did.**
+- `core/__init__.py` (~45 LOC): `default_backend()` is what `get_backend()` uses when `YAPOCIS_BACKEND` is unset. It is `ocl` as before, except where every OpenCL device is PoCL's: then `rustcpu` if `yapocis_rs` imports, else `numbax` if Numba does, else still `ocl`. The devices are looked at once per process. The AI's reading, not the maintainer's words: `YAPOCIS_BACKEND=ocl` and `YAPOCIS_DEVICE` still select PoCL, and a machine with no OpenCL device at all behaves as before (an error from OpenCL).
+- `ocl/device.py` (~26 LOC): `is_pocl` knows PoCL by its driver's version string or its platform's name (its device names vary: "cpu", "pthread-<the CPU's name>"); the default device is never PoCL while another exists. Before, PoCL's "pthread-Intel(R) ..." name could win over Intel's own CPU runtime.
+- `lib/fft.py` and `utils/basic.py` (~9 LOC) read the backend through the same default; they had their own `"ocl"`.
+- Tests: `tests/backend/test_default_backend.py` (124 LOC, 17 cases) with stand-in devices carrying the strings the real drivers report; no device is opened.
+
+**Checked.** M4 Max: `tests/backend` and `tests/lib/fft` ran with no failure (pytest exit 0). Linux test host, where PoCL sits beside NVIDIA's driver and Intel's CPU runtime: a probe of the real drivers marks only PoCL's device, the default backend stays `ocl` and the default device the RTX 3080; the new tests and the backend-selection tests pass there.
+
+**Defect in the AI's own work.** One new test expected the default device's name where the existing code returns its index when only one device exists; the test was wrong and was corrected.
+
+**Not checked.** A machine whose only OpenCL is PoCL: the rule there is held by the tests with stand-in devices.
+
 ### 2026-11-30: the Rust pin moved to the merged kernel fix; B21 to B23 filed (Claude Fable 5.2)
 
 **What the maintainer decided.** "merge 32,33,34" (the three yapocis-rs pull requests, the first of which carries this branch's kernel fixes and the CPU port's DFT) and, of the defects found on the way, "File all four".

@@ -21,8 +21,6 @@ Example:
 
 #  Copyright Sean D. True and Swapwizard LLC (c) 2011-2026.
 
-import os
-
 import numpy as np
 
 from .bound_kernels import BoundKernels
@@ -52,7 +50,9 @@ class FFT(BoundKernels):
     # This affects Apple M1/M2/M3 GPUs. The performance cost is acceptable (~10-20%).
     # Note: This option is OpenCL-specific and not needed for CUDA/Metal/Numbax
     def __init__(self, *args, **kwargs):
-        backend = os.environ.get("YAPOCIS_BACKEND", "ocl")
+        from yapocis.core import get_backend
+
+        backend = get_backend()
 
         # Only apply optimization workaround for OpenCL backend
         if backend == "ocl":
