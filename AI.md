@@ -77,6 +77,8 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
 
 **Checked.** M4 Max, every backend installed there (ocl, metal, numbax, rustcpu): `tests/lib`, `tests/backend` and the bundle export test, 1,268 collected, no failure (pytest exit 0), with the kernel fixes and the colour kernels together.
 
+**The Rust pin.** yapocis-rs #31 merged (`8364763`), with its bundle regenerated from this branch at `32a3c8c`. `YAPOCIS_RS_REF` is moved to that merge, so the rustcpu job has the colour port. On the old pin the job ran 648 passed and 25 errors, every error a `colorspace` test on rustcpu ("RustCpu compile failed for colorspace"), as expected before the move.
+
 ### 2026-11-30: the Rust pin moved to the merged kernel fix; B21 to B23 filed (Claude Fable 5.2)
 
 **What the maintainer decided.** "merge 32,33,34" (the three yapocis-rs pull requests, the first of which carries this branch's kernel fixes and the CPU port's DFT) and, of the defects found on the way, "File all four".
