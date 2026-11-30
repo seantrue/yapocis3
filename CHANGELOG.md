@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `yapocis.lib.colorspace.ColorSpace` and the `colorspace` interface: HLS, CIE L\*a\*b\*, CIE L\*u\*v\* and YCrCb to and from sRGB-encoded RGB, on separate planes or interleaved images, and the sRGB transfer curve (`srgb_decode`, `srgb_encode`), on every backend. Lab and Luv use colormath's `srgb_d65` matrix and the CIE's exact constants; HLS hue is in turns, running the standard way round the wheel
+
 ### Fixed
 
 - `show_array` failed with `OSError: cannot write mode I as PNG` for 32-bit integer arrays under Pillow 13, which 1.2.0 requires: Pillow 13 refuses to save mode "I" as PNG where 12.x silently clipped it to 16 bits. The image is now converted to "I;16" before saving, the same clipped PNG as before.

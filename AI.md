@@ -64,8 +64,36 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+  - ~1,230 lines of kernels, interface, wrapper and parity cases, ~300 of tests, ~130 of docs and changelog: the `colorspace` interface (HLS, Lab, Luv, YCrCb, the sRGB curve) on every backend (2026-11-30)
 
 ## Detailed Contributions
+
+### 2026-11-30: colorspace, HLS, Lab, Luv, YCrCb and the sRGB curve on every backend (Claude Fable 5.2)
+
+**Requested by the maintainer:** "Don't use opencv for color Conversion. Use the yapocis wrappers", for software built on yapocis; then, after a check that yapocis's existing colour kernels agree with other implementations, "Build the yapocis kernels you need on a dev branch". yapocis had HSI, the RGB/XYZ matrices and xyY; it had no HLS, Lab (beyond an unexposed, forward-only `rgb2lab3` in `hsi.mako` that reads green and blue swapped), Luv, YCrCb or sRGB curve.
+
+**What Claude wrote (~1,650 lines, branch `feat/colorspace-kernels`).**
+
+- **The interface (`interfaces/colorspace.interface`, 33 lines):** eight conversions on separate planes, the same eight on interleaved images (a fourth channel is copied through), and `srgb_decode` / `srgb_encode`.
+- **The maths (`kernels/ocl/colorspace_math.mako`, 166 lines, copied unchanged to `metal/` and `cuda/`):** scalar, single-precision functions, with the language differences (`float3` constructor, `pow`, `cbrt`, `inline`) behind eight macros that each backend's `colorspace.mako` defines (~60 lines each). A test fails if the three copies differ. Metal has no `cbrt`, so its template uses `pow` and one Newton step.
+- **The Numba kernels (`kernels/numbax/colorspace.py`, 353 lines):** the same formulas in double precision, rounded to float32 when stored.
+- **The wrapper (`lib/colorspace.py`, 101 lines, and its generated stub):** `ColorSpace`, with the image methods passing one work item per pixel as `HSI` does.
+- **Parity cases (`codegen/parity.py`, ~20 lines):** shapes for the new interface, so yapocis-rs can record fixtures.
+- **Tests (`tests/lib/processing/test_colorspace.py`, 296 lines, 76 cases per run on three backends):** each conversion against the published formulas worked in float64 NumPy (and `colorsys` for HLS), the inverse of the reference's output, round trips, planes against images, the copied fourth channel, the named colours, hue staying below 1, and the sRGB curve on three shapes.
+- **Docs:** `docs/library/colorspace.md`, the library index, the API page and the changelog.
+
+**Choices Claude made, for the maintainer to confirm.** Lab and Luv use colormath's `srgb_d65` matrix with its row sums as the white point and its double-precision inverse, and the CIE's exact constants (216/24389, 24389/27), not OpenCV's and scikit-image's six-figure matrix and rounded constants. YCrCb uses the exact BT.601 full-range factors (1/1.402, 1/1.772), not OpenCV's three-figure ones. HLS hue is in turns and runs the standard way round the wheel, the opposite of `HSI`'s. The unexposed `rgb2lab3` in `hsi.mako` is left as it was.
+
+**Measured.** Against the float64 references the GPU backends are within 0.00005 (Lab) and 0.0001 (Luv) on a scale of 100, and within 0.0000003 for HLS and YCrCb; Numba is within 0.000008. Against scikit-image 0.26 Lab is within 0.005 and Luv within 0.009. Against OpenCV 4.14's float32 Lab the difference is up to 0.41 on a photograph and 0.01 on a 33-step lattice; OpenCV differs from scikit-image by the same amounts, so the gap is OpenCV's. A round trip through the Lab kernels returns the photograph to within 0.000001 (OpenCV's own: 0.004). That OpenCV interpolates a table is Claude's inference from those numbers, not something read in its source.
+
+**Checked on:** OpenCL, Metal and Numba on an M4 MacBook (the whole suite without the performance tests: 1,460 passed, 29 skipped); CUDA, NVIDIA OpenCL and Numba on the Linux host with an RTX 3080 (the new test file and the bundle export tests, from a copy of the working tree). The rustcpu backend needs the matching port in yapocis-rs, which is on that repository's `feat/colorspace-kernels` branch; until a `yapocis_rs` wheel is built from it, this interface has no rustcpu kernels and CI's rustcpu job will fail on the new tests.
+
+**Defects in Claude's code, and how each was caught.**
+
+- **Black was not exactly zero in Lab and Luv** on the GPU backends (L = -0.00000006): `116 f - 16` cancels in single precision below the knee. Caught by Claude's first run printing the named colours; L and the inverse's linear branch are now written without the cancellation.
+- **The Numba HLS kernel returned a negative hue** (-0.000000017) for a red with a trace of blue: it wrapped a double-precision hue that rounds to 1.0 by subtracting 1. Caught by `test_hue_is_below_one`.
+- **A test demanded bit-equal results from the plane and image forms of a conversion.** NVIDIA's OpenCL compiler rounds the two `luv2rgb` kernels differently (by up to 0.000001). Caught by running the tests on the Linux host; the test now uses each space's tolerance.
+- **The first draft of the docs said OpenCV's Lab was within "a few thousandths"** of these kernels, written before measuring. The measurement (0.41 on a photograph) replaced it.
 
 ### 2026-11-13: test-affected, run the tests a change can reach (Claude Opus 5.5)
 

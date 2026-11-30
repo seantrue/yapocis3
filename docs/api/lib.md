@@ -80,6 +80,15 @@ High-level library modules for image processing and graphics.
    :show-inheritance:
 ```
 
+### ColorSpace
+
+```{eval-rst}
+.. autoclass:: yapocis.lib.colorspace.ColorSpace
+   :members:
+   :undoc-members:
+   :show-inheritance:
+```
+
 ## Utilities
 
 ### Channels
