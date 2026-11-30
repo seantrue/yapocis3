@@ -14,7 +14,8 @@ on:
 env:
   # The yapocis-rs commit the yapocis_rs wheel is built from. Move it to a
   # merged yapocis-rs commit, never a branch.
-  # yapocis-rs #25's merge (hash facade, §3.3): its program-cache key follows commonkit's switch.
+  # yapocis-rs #34's merge, which holds #32: the CPU port's DFT reduces its angle in integers,
+  # as the kernels here do (and #25, the hash facade, §3.3).
   YAPOCIS_RS_REF: b3491d712cba4aeeaffd05f4af313dde5cf7dd1d
   PYTHON_VERSION: "3.13"
   CARGO_TERM_COLOR: always
