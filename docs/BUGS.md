@@ -79,7 +79,7 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Report: (the Rust library's `simplex_matches_gpu` failed on NVIDIA OpenCL, on its main branch as well) 3-D noise on NVIDIA OpenCL differed from Apple OpenCL and the CPU by up to 0.19.
 - Cause: confirmed on an RTX 3080. NVIDIA's OpenCL compiler indexes `constant float3 grad3[]` with the wrong stride, so every gradient after the first read wrong. Build options make no difference, and the hash that picks the gradient is right.
 - Fix: the table is `constant float4 grad3[]`, read as `.xyz`. Apple's OpenCL output is unchanged, bit for bit. A test fails on any new `constant float3` array in the OpenCL kernels.
-- Fixed: 2026-11-30, branch `fix/nvidia-kernels`
+- Fixed: 2026-11-30, PR #114
 - Issue: none
 
 ### B19. The DFT path of `fft1d` and `fft1d_batch` loses up to 0.12 at 1,000 samples
@@ -88,7 +88,7 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Report: (the Rust library's `fft_paths_match_gpu` failed on NVIDIA OpenCL, on its main branch as well) a forward transform of 1,000 samples differed between devices by more than the test's 0.002.
 - Cause: confirmed. Sizes the radix-2 path does not take use a direct DFT whose angle was `-direction * 2 pi * i * k / n` in float32. The product `i * k` reaches n squared, so the angle reached thousands of radians: it had lost its low bits before `cos` and `sin` saw it, and each device reduces a large angle differently. Against float64 `numpy.fft.fft`, on values near 500: 0.005 at n = 512 (0.04 on CUDA); at n = 1,000, 0.04 on Apple OpenCL, 0.12 on Metal and NVIDIA OpenCL, 0.02 on CUDA. numbax was right (1e-5), and so was the radix-2 path (3e-5 at n = 256).
 - Fix: the kernels keep `m = i * k mod n` exactly, in integers (`m += i; if (m >= n) m -= n;`), and the angle is `2 pi m / n`. Every backend is now within 0.0004 of float64 at n = 512 and n = 1,000. Spectrograms with windows above 256 samples change by up to 0.05.
-- Fixed: 2026-11-30, branch `fix/nvidia-kernels`
+- Fixed: 2026-11-30, PR #114
 - Issue: none
 
 ### B20. CUDA `filterImage3` reads 12 bytes a pixel where OpenCL and Metal read 16
@@ -97,7 +97,7 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Report: (the Rust library's `cpu_filters_match_gpu_backends` failed on CUDA, on its main branch as well) the same buffer through the three-plane anisodiff kernel gave other results on CUDA.
 - Cause: confirmed. `float3` is 16 bytes in OpenCL and Metal and 12 in CUDA, and the CUDA kernel took `float3 *`. `lib/anisodiff.py` never calls the kernel (it pads to four planes), so only direct callers saw it.
 - Fix: the CUDA kernel takes `float4 *`, computes on the first three floats and leaves the fourth alone, as the other backends do. A test holds `filterImage3` to `filterImage4`'s first three planes on every backend.
-- Fixed: 2026-11-30, branch `fix/nvidia-kernels`
+- Fixed: 2026-11-30, PR #114
 - Issue: none
 
 ### B4. GPU `_fast` convolve kernels return partial output
