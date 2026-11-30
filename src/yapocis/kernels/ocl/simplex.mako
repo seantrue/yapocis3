@@ -27,14 +27,15 @@ constant float2 grad2[] = {
     (float2)(-1.0f,  1.0f), (float2)( 0.0f, -1.0f)
 };
 
-// 3D gradient vectors (12 directions)
-constant float3 grad3[] = {
-    (float3)( 1.0f,  1.0f,  0.0f), (float3)(-1.0f,  1.0f,  0.0f),
-    (float3)( 1.0f, -1.0f,  0.0f), (float3)(-1.0f, -1.0f,  0.0f),
-    (float3)( 1.0f,  0.0f,  1.0f), (float3)(-1.0f,  0.0f,  1.0f),
-    (float3)( 1.0f,  0.0f, -1.0f), (float3)(-1.0f,  0.0f, -1.0f),
-    (float3)( 0.0f,  1.0f,  1.0f), (float3)( 0.0f, -1.0f,  1.0f),
-    (float3)( 0.0f,  1.0f, -1.0f), (float3)( 0.0f, -1.0f, -1.0f)
+// 3D gradient vectors (12 directions). Stored as float4: NVIDIA's OpenCL compiler indexes a
+// constant float3 array with the wrong stride, so every entry after the first read wrong.
+constant float4 grad3[] = {
+    (float4)( 1.0f,  1.0f,  0.0f, 0.0f), (float4)(-1.0f,  1.0f,  0.0f, 0.0f),
+    (float4)( 1.0f, -1.0f,  0.0f, 0.0f), (float4)(-1.0f, -1.0f,  0.0f, 0.0f),
+    (float4)( 1.0f,  0.0f,  1.0f, 0.0f), (float4)(-1.0f,  0.0f,  1.0f, 0.0f),
+    (float4)( 1.0f,  0.0f, -1.0f, 0.0f), (float4)(-1.0f,  0.0f, -1.0f, 0.0f),
+    (float4)( 0.0f,  1.0f,  1.0f, 0.0f), (float4)( 0.0f, -1.0f,  1.0f, 0.0f),
+    (float4)( 0.0f,  1.0f, -1.0f, 0.0f), (float4)( 0.0f, -1.0f, -1.0f, 0.0f)
 };
 
 // Dot product helper for 2D
@@ -197,7 +198,7 @@ inline float simplex3d_single(float x, float y, float z, int seed)
     } else {
         t0 *= t0;
         int gi0 = hash_int(i, j, k, seed) % 12;
-        n0 = t0 * t0 * dot3(grad3[gi0], (float3)(x0, y0, z0));
+        n0 = t0 * t0 * dot3(grad3[gi0].xyz, (float3)(x0, y0, z0));
     }
 
     // Second corner
@@ -207,7 +208,7 @@ inline float simplex3d_single(float x, float y, float z, int seed)
     } else {
         t1 *= t1;
         int gi1 = hash_int(i + i1, j + j1, k + k1, seed) % 12;
-        n1 = t1 * t1 * dot3(grad3[gi1], (float3)(x1, y1, z1));
+        n1 = t1 * t1 * dot3(grad3[gi1].xyz, (float3)(x1, y1, z1));
     }
 
     // Third corner
@@ -217,7 +218,7 @@ inline float simplex3d_single(float x, float y, float z, int seed)
     } else {
         t2 *= t2;
         int gi2 = hash_int(i + i2, j + j2, k + k2, seed) % 12;
-        n2 = t2 * t2 * dot3(grad3[gi2], (float3)(x2, y2, z2));
+        n2 = t2 * t2 * dot3(grad3[gi2].xyz, (float3)(x2, y2, z2));
     }
 
     // Fourth corner
@@ -227,7 +228,7 @@ inline float simplex3d_single(float x, float y, float z, int seed)
     } else {
         t3 *= t3;
         int gi3 = hash_int(i + 1, j + 1, k + 1, seed) % 12;
-        n3 = t3 * t3 * dot3(grad3[gi3], (float3)(x3, y3, z3));
+        n3 = t3 * t3 * dot3(grad3[gi3].xyz, (float3)(x3, y3, z3));
     }
 
     // Sum contributions (scale to approximately [-1, 1])

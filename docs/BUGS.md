@@ -6,6 +6,28 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 
 ## Open
 
+### B21. Metal `simplex3d` writes only the first `height` x `depth` voxels
+
+- Reported: 2026-11-30
+- Report: (found while fixing B18) `Simplex().simplex3d(40, 30, 10, seed=99, scale=6.0, offset=(-3.1, 2.2, 0.7), octaves=3)` on Metal returns 300 voxels of noise and 11,700 zeros.
+- Context: Apple M4 Max. OpenCL on the same machine fills all 12,000 voxels. `simplex2d` agrees on every backend. The existing 3-D tests check shape, range and repeatability, which a mostly empty volume passes. `test_simplex3d_device_has_the_numba_ports_values[metal]` is an expected failure until this is fixed.
+- Issue: #115
+
+### B22. CUDA `simplex3d` leaves 300 voxels of each z-slice unwritten
+
+- Reported: 2026-11-30
+- Report: (found while fixing B18) the same call as B21 on CUDA leaves 300 of the 1,200 voxels of every z-slice at 0.
+- Context: RTX 3080. `kernels/cuda/helpers.mako` has `X(addr) = addr % height` and `Y(addr) = addr / height`, where OpenCL and Metal have `X = addr / height` and `Y = addr % height`, and the kernel returns when `x >= width || y >= height`. For a 40 x 30 slice that test drops 300 work items. Not confirmed as the whole cause. `test_simplex3d_device_has_the_numba_ports_values[cuda]` is an expected failure until this is fixed.
+- Issue: #116
+
+### B23. `simplex3d`: OpenCL stores x and y transposed relative to the documented `(depth, height, width)` volume
+
+- Reported: 2026-11-30
+- Report: (found while fixing B18) for a volume that is not square in x and y, OpenCL's output equals the numba port's only after its slices are read as `(width, height)` and transposed (then within 0.0012).
+- Context: the same call as B21: `out.reshape(10, 40, 30).transpose(0, 2, 1)` on OpenCL matches numbax's `(10, 30, 40)` volume. Only numbax has the layout `lib/simplex.py` documents. The Rust CPU port follows the OpenCL text, so it has the same layout. Square volumes hide it, and every 3-D test but the new one uses them. The new test compares sorted values so that it does not depend on this.
+- Open question: which is right, the documented layout or what OpenCL has always returned? Callers with non-square volumes may depend on either.
+- Issue: #117
+
 ### B16. Three console scripts fail on a plain `pip install yapocis`
 
 - Reported: 2026-11-12
@@ -50,6 +72,33 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Issue: #93
 
 ## Fixed
+
+### B18. `simplex3d` on NVIDIA OpenCL is a different noise field
+
+- Reported: 2026-11-30
+- Report: (the Rust library's `simplex_matches_gpu` failed on NVIDIA OpenCL, on its main branch as well) 3-D noise on NVIDIA OpenCL differed from Apple OpenCL and the CPU by up to 0.19.
+- Cause: confirmed on an RTX 3080. NVIDIA's OpenCL compiler indexes `constant float3 grad3[]` with the wrong stride, so every gradient after the first read wrong. Build options make no difference, and the hash that picks the gradient is right.
+- Fix: the table is `constant float4 grad3[]`, read as `.xyz`. Apple's OpenCL output is unchanged, bit for bit. A test fails on any new `constant float3` array in the OpenCL kernels.
+- Fixed: 2026-11-30, PR #114
+- Issue: none
+
+### B19. The DFT path of `fft1d` and `fft1d_batch` loses up to 0.12 at 1,000 samples
+
+- Reported: 2026-11-30
+- Report: (the Rust library's `fft_paths_match_gpu` failed on NVIDIA OpenCL, on its main branch as well) a forward transform of 1,000 samples differed between devices by more than the test's 0.002.
+- Cause: confirmed. Sizes the radix-2 path does not take use a direct DFT whose angle was `-direction * 2 pi * i * k / n` in float32. The product `i * k` reaches n squared, so the angle reached thousands of radians: it had lost its low bits before `cos` and `sin` saw it, and each device reduces a large angle differently. Against float64 `numpy.fft.fft`, on values near 500: 0.005 at n = 512 (0.04 on CUDA); at n = 1,000, 0.04 on Apple OpenCL, 0.12 on Metal and NVIDIA OpenCL, 0.02 on CUDA. numbax was right (1e-5), and so was the radix-2 path (3e-5 at n = 256).
+- Fix: the kernels keep `m = i * k mod n` exactly, in integers (`m += i; if (m >= n) m -= n;`), and the angle is `2 pi m / n`. Every backend is now within 0.0004 of float64 at n = 512 and n = 1,000. Spectrograms with windows above 256 samples change by up to 0.05.
+- Fixed: 2026-11-30, PR #114
+- Issue: none
+
+### B20. CUDA `filterImage3` reads 12 bytes a pixel where OpenCL and Metal read 16
+
+- Reported: 2026-11-30
+- Report: (the Rust library's `cpu_filters_match_gpu_backends` failed on CUDA, on its main branch as well) the same buffer through the three-plane anisodiff kernel gave other results on CUDA.
+- Cause: confirmed. `float3` is 16 bytes in OpenCL and Metal and 12 in CUDA, and the CUDA kernel took `float3 *`. `lib/anisodiff.py` never calls the kernel (it pads to four planes), so only direct callers saw it.
+- Fix: the CUDA kernel takes `float4 *`, computes on the first three floats and leaves the fourth alone, as the other backends do. A test holds `filterImage3` to `filterImage4`'s first three planes on every backend.
+- Fixed: 2026-11-30, PR #114
+- Issue: none
 
 ### B4. GPU `_fast` convolve kernels return partial output
 
