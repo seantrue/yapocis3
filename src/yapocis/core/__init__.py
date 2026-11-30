@@ -76,9 +76,53 @@ def get_backends() -> list[str]:
     return _backends
 
 
+_default_backend = None
+
+
+def default_backend() -> str:
+    """The backend used when YAPOCIS_BACKEND is not set: OpenCL, as always, with one exception.
+
+    Where every OpenCL device is PoCL's (OpenCL on the CPU) and YAPOCIS_DEVICE names none of
+    them, the default is `rustcpu` when the yapocis_rs package is installed, otherwise `numbax`
+    when Numba is; with neither it stays `ocl`. The maintainer, 2026-11-30: "Do not bother with
+    PoCL -- revert to rustcpu if PoCL is the only OpenCL available", and for a machine without
+    yapocis_rs, "fall back to the Numba backend". `YAPOCIS_BACKEND=ocl` still selects PoCL.
+
+    The devices are looked at once per process.
+    """
+    global _default_backend
+    if os.environ.get("YAPOCIS_DEVICE"):
+        return "ocl"
+    if _default_backend is None:
+        _default_backend = _pick_default_backend(get_backends(), _only_pocl)
+    return _default_backend
+
+
+def _only_pocl() -> bool:
+    from yapocis.ocl.device import only_pocl
+
+    return only_pocl()
+
+
+def _pick_default_backend(backends, only_pocl) -> str:
+    """`backends` are the importable ones; `only_pocl()` says whether OpenCL has only PoCL."""
+    if "ocl" not in backends:
+        return "ocl"  # get_backend reports it as unavailable, as before
+    try:
+        if not only_pocl():
+            return "ocl"
+    except Exception:
+        # No platform, or a driver that fails to list its devices: OpenCL's own error will say so
+        return "ocl"
+    for fallback in ("rustcpu", "numbax"):
+        if fallback in backends:
+            return fallback
+    return "ocl"
+
+
 def get_backend():
     # Returns active backend
-    backend = canonical_backend(os.environ.get("YAPOCIS_BACKEND") or "ocl")
+    backend = canonical_backend(os.environ.get("YAPOCIS_BACKEND") or default_backend())
     backends = get_backends()
     if backend not in backends:
         raise RuntimeError(f"{backend=} is not one of available {backends=}")

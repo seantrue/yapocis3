@@ -38,10 +38,14 @@ def get_test_image() -> "Image3":
 def _current_backend() -> str:
     """Return the active backend name for labeling output images.
 
-    Falls back to 'ocl' if not set. Keeps value simple and lowercase.
+    Falls back to the default backend if not set. Keeps value simple and lowercase.
     """
     b = os.environ.get("YAPOCIS_BACKEND")
-    return (b or "ocl").lower()
+    if b:
+        return b.lower()
+    from yapocis.core import default_backend
+
+    return default_backend()
 
 
 # Image conversions run over slabs of this many rows, so float32 temporaries stay

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `yapocis.lib.colorspace.ColorSpace` and the `colorspace` interface: HLS, CIE L\*a\*b\*, CIE L\*u\*v\* and YCrCb to and from sRGB-encoded RGB, on separate planes or interleaved images, and the sRGB transfer curve (`srgb_decode`, `srgb_encode`), on every backend. Lab and Luv use colormath's `srgb_d65` matrix and the CIE's exact constants; HLS hue is in turns, running the standard way round the wheel
 
+### Changed
+
+- The default backend on a machine whose only OpenCL device is PoCL's (OpenCL on the CPU): with `YAPOCIS_BACKEND` unset, yapocis now uses `rustcpu` there when the `yapocis_rs` package is installed, otherwise `numbax`, where it used PoCL. `YAPOCIS_BACKEND=ocl`, or `YAPOCIS_DEVICE` naming the device, still selects PoCL. Beside another OpenCL device, PoCL is no longer the default device (it could win over a vendor's CPU runtime).
+
 ### Fixed
 
 - 3-D simplex noise on NVIDIA OpenCL was a different field from every other backend's (off by up to 0.19): NVIDIA's compiler mis-indexes a `constant float3` array. The gradient table is now `float4`. Other backends' output is unchanged.
