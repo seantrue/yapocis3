@@ -82,6 +82,14 @@ The maintainer filed B24 ("bug: add float4 to yapocis interface spec") while bui
 
 **Checked:** Mac (M4 Max), `-m "not performance"` with CI's commonkit run folder: 1890 passed, 61 skipped, 1 xfailed; `tests/integration/test_bundle_export.py` 30 passed, and yapocis-rs's `scripts/check-bundle.sh` against this branch reports its vendored bundle unchanged. yellowfin, the new test file in a fresh venv from the branch: OpenCL, CUDA and numbax 23 passed; CUDA alone on each card (RTX 3080, RTX 3060, Tesla P40) 11 passed. A device manager taking a record array was checked first on Metal and OpenCL.
 
+### 2026-12-02: a GPU backend is listed only when it has a device, B25 (Claude Opus 5.5)
+
+The maintainer: "file the get_test_backends bug", then "Both should return only an available backend. Fix b24,b25". Found while merging a downstream repository's CI: its `[ocl]` test cases failed on a runner with pyopencl and no OpenCL driver.
+
+**What the AI did (~26 LOC in `core/__init__.py`, ~90 of tests):** `get_backends()` asks each GPU backend's device module (`ocl/device.py`, `metallic/device.py`, `cu/device.py`) for its devices through their existing `get_available_device_names()`, and lists the backend only when that returns at least one; an import or driver error leaves it out. numbax and rustcpu are still listed when their package imports. `get_test_backends()` and `get_backend()` follow, since both start from that list. `tests/backend/test_backend_availability.py` (13 cases: no device, a driver that raises, a device; `YAPOCIS_TEST_BACKENDS` naming a backend without a device; choosing one): the six cases that patch the device listing to empty or raising fail without the fix.
+
+**Checked:** `make test`'s selection (`-m "not performance"`, the commonkit run folder as CI sets it) on the M4 Max: 1877 passed, 62 skipped, 1 xfailed. A first run failed 27 rustcpu cases (colorspace, the FFT's DFT path) because this machine's `yapocis_rs` wheel predated those features; with the wheel rebuilt from yapocis-rs `cdc21a2` they pass.
+
 ### 2026-12-02: the graphics fix brought onto main (Claude Opus 5.5)
 
 The maintainer asked to merge yapocis3 #112, yapocis-rs #29 and impressionist #89 together. #112 conflicted with main after the colour branch (#113) landed: only AI.md and CHANGELOG.md, both resolved by keeping both sides (the graphics "Changed" bullet joins main's Changed section). No kernel file conflicted.
