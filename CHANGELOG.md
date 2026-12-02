@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `get_backends()` and `get_test_backends()` listed OpenCL, Metal or CUDA whenever its Python package imported, so on a machine with pyopencl but no OpenCL driver the `[ocl]` test cases failed with `PLATFORM_NOT_FOUND_KHR` instead of being left out. A GPU backend is now listed only when it has a device; choosing one that has none (`YAPOCIS_BACKEND=ocl`) says it is not available (#119).
 - Graphics: the OpenCL, Metal and CUDA `triangles` kernels (`Graphics1`, `Graphics4`) drew a zero-area triangle (collinear corners, or two equal corners) as a line across the whole image; they now draw nothing, as numbax and `mesh_triangles` already did.
 - 3-D simplex noise on NVIDIA OpenCL was a different field from every other backend's (off by up to 0.19): NVIDIA's compiler mis-indexes a `constant float3` array. The gradient table is now `float4`. Other backends' output is unchanged.
 - FFTs of sizes that take the direct DFT path (above 256 samples in a batch, or any size the radix-2 path does not take) were off by up to 0.12 on values near 500, differently on each device: the angle was a float32 product that reached thousands of radians. It is now reduced exactly in integers, and every backend is within 0.0004 of float64. Spectrograms with windows above 256 samples change by up to 0.05.

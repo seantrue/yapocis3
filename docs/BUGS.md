@@ -73,6 +73,15 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 
 ## Fixed
 
+### B25. `get_test_backends()` lists `ocl` whenever pyopencl imports, with no OpenCL platform present
+
+- Reported: 2026-12-02
+- Report: "file the get_test_backends bug"
+- Context: `get_backends()` (`src/yapocis/core/__init__.py`) added `ocl` when `import pyopencl` succeeded, and `get_test_backends()` returned it unless `YAPOCIS_TEST_BACKENDS` narrowed the list. On a GitHub-hosted Ubuntu runner with pyopencl installed and no OpenCL driver, a downstream suite's tests parametrized with `get_test_backends()` failed in their `[ocl]` cases with `PLATFORM_NOT_FOUND_KHR`. The same import-only check applied to `metal` and `cuda`.
+- Design: "Both should return only an available backend" (the maintainer, 2026-12-02): `get_backends()` lists a GPU backend only when its device module lists a device; `get_test_backends()` narrows that list.
+- Issue: #119
+- Fixed: 2026-12-02, branch `fix/119-backends-available`
+
 ### B18. `simplex3d` on NVIDIA OpenCL is a different noise field
 
 - Reported: 2026-11-30
