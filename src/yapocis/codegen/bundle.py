@@ -234,6 +234,9 @@ class ParamEntry:
     dim: str | None = None  # dim: width_of | height_of | ... | dim_N_of
     of: str | None = None  # dim / out_like: source parameter name
     derived: bool = False
+    # float2/float4 (B24): floats per element. Written only when above 1, so a bundle without
+    # vector parameters is unchanged (yapocis-rs reads a missing value as 1).
+    lanes: int = 1
 
 
 @dataclass
@@ -274,7 +277,13 @@ class Manifest:
     interfaces: list[InterfaceEntry]
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), indent=2, sort_keys=False) + "\n"
+        data = asdict(self)
+        for interface in data["interfaces"]:
+            for kernel in interface["kernels"]:
+                for param in kernel["params"]:
+                    if param["lanes"] == 1:
+                        del param["lanes"]
+        return json.dumps(data, indent=2, sort_keys=False) + "\n"
 
 
 # ---------------------------------------------------------------------------
@@ -294,12 +303,6 @@ def takes_global_size(symbol: str, cuda_source: str) -> bool:
 
 
 def param_entry(p: KernelParamSpec) -> ParamEntry:
-    if p.lanes > 1:
-        # The bundle has no lane count, so yapocis-rs would size a float2/float4 buffer in floats
-        # where the GPU backends count vectors (B24). Refuse rather than mis-size it.
-        raise ValueError(
-            f"{p.name}: {p.data_type} parameters are not in the bundle format yet"
-        )
     if p.dim:
         return ParamEntry(
             name=p.name,
@@ -318,6 +321,7 @@ def param_entry(p: KernelParamSpec) -> ParamEntry:
             ctype=p.data_type,
             of=p.derived_from,
             derived=True,
+            lanes=p.lanes,
         )
     if p.hint:
         return ParamEntry(
@@ -327,6 +331,7 @@ def param_entry(p: KernelParamSpec) -> ParamEntry:
             ctype=p.data_type,
             role=p.hint,
             derived=False,
+            lanes=p.lanes,
         )
     return ParamEntry(
         name=p.name, kind="scalar", dtype=p.np_dtype, ctype=p.data_type, derived=False

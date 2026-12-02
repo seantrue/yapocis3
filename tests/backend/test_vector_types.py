@@ -107,7 +107,9 @@ def scale2(v, out, s, n):
     return out
 """
 
-# rustcpu runs the bundle, which has no float2/float4 yet (codegen/bundle.py refuses them)
+# rustcpu runs float2/float4 (the bundle's `lanes`), but its kernels are Rust ports compiled into
+# yapocis-rs and a test interface has none; yapocis-rs's crates/yapocis-rt/tests/vectors.rs registers
+# ports for this interface (its bundle exported from here) and runs it on every yapocis-rs backend.
 BACKENDS = [b for b in get_test_backends() if b != "rustcpu"]
 
 

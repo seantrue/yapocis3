@@ -72,13 +72,15 @@ The maintainer filed B24 ("bug: add float4 to yapocis interface spec") while bui
 - **`core/interface.py`:** float2/float4 map to float32 with a lane count (`KernelParamSpec.lanes`, from the type); the float32 → `float` reverse map is unchanged. `as_vectors`/`from_vectors` turn a `(..., k)` float32 array into an array of k-float records sharing its memory, and back. A scalar float2/float4 is refused when the interface is read.
 - **GPU backends (`core/kernel_base.py`, the three `prepare_arguments`):** a call's vector arguments become record arrays before anything measures them, so `size_of` and the other dimension hints, `out_like` shapes and the default dispatch all count vectors with no other change; results go back to `(..., k)` float32. Resident vector arrays are refused.
 - **numbax:** the port gets the `(..., k)` array; dimension hints and `out_like` shapes drop or add the lane axis to match.
-- **Bundle:** `param_entry` refuses a vector parameter, since the bundle has no lane count and yapocis-rs would size its buffers in floats.
+- **Bundle:** `ParamEntry.lanes`, written only when above 1, so a bundle without vector parameters (every packaged one today) is byte-identical. The first version refused vector parameters instead; the maintainer: "Either yapocis-rs works or we have to back out the vector change." yapocis-rs then learned `lanes` (its `feat/vector-params`).
 - **Parser** accepts `float2`; the interface docs drop `float3` and say how vector arrays are shaped and sized.
 - **Tests:** `tests/backend/test_vector_types.py` writes a project interface with a float4 → float kernel and a float2 → float2 kernel for every backend, and checks values, shapes, dtype conversion, the wrong-lane error, parsing, the scalar refusal and the memory sharing.
 
 **Defect caught by the full suite:** the new tests passed alone and failed inside the suite (`vectest_b24 not found`): the interface and kernel registries keep the folders they first saw for the whole process. The fixture now clears their caches, as `test_bundle_export.py` already does.
 
-**Checked:** Mac (M4 Max), `-m "not performance"` with CI's commonkit run folder: 1892 passed, 59 skipped, 1 xfailed. yellowfin, the new test file in a fresh venv from the branch: OpenCL, CUDA and numbax 23 passed; CUDA alone on each card (RTX 3080, RTX 3060, Tesla P40) 11 passed. A device manager taking a record array was checked first on Metal and OpenCL.
+**yapocis-rs:** its PR #38 reads `lanes` and measures vector arguments per vector on every backend, tested with this branch's own bundle of the test interface.
+
+**Checked:** Mac (M4 Max), `-m "not performance"` with CI's commonkit run folder: 1890 passed, 61 skipped, 1 xfailed; `tests/integration/test_bundle_export.py` 30 passed, and yapocis-rs's `scripts/check-bundle.sh` against this branch reports its vendored bundle unchanged. yellowfin, the new test file in a fresh venv from the branch: OpenCL, CUDA and numbax 23 passed; CUDA alone on each card (RTX 3080, RTX 3060, Tesla P40) 11 passed. A device manager taking a record array was checked first on Metal and OpenCL.
 
 ### 2026-12-02: the graphics fix brought onto main (Claude Opus 5.5)
 
