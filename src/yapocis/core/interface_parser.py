@@ -222,7 +222,7 @@ qualifier = qual_local | qual_simple
 layout_suffix = PPOptional(colon + Keyword("layout") + ident("layout"))
 
 dtype = oneOf(
-    "float float32 half f16 double int int32 uint32 short int16 uint16 boolean char float4 complex64 complex32"
+    "float float32 half f16 double int int32 uint32 short int16 uint16 boolean char float2 float4 complex64 complex32"
 )
 
 # Roles and legacy spellings

@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from yapocis.core.interface import param_dtype
+
 try:
     import pymetallic as pm  # type: ignore
 except Exception as e:  # pragma: no cover
@@ -53,7 +55,7 @@ class Kernel(KernelBase):
             param = self.params[iparam]
             if not param.np_dtype:
                 print(param)
-            dtype = getattr(np, param.np_dtype)
+            dtype = param_dtype(param)
             iarg = self.posbyname[param.derived_from]
             if not param.hint and not param.dim:
                 arg = args[iarg]

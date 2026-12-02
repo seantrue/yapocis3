@@ -30,13 +30,26 @@ Each parameter has the form: `[role] <type> <name>`
 | Interface Type | NumPy | OpenCL | CUDA | Metal |
 |---------------|-------|--------|------|-------|
 | `float` | `float32` | `float` | `float` | `float` |
-| `float2` | `(n, 2) float32` | `float2` | `float2` | `float2` |
-| `float3` | `(n, 3) float32` | `float3` | `float3` | `float3` |
-| `float4` | `(n, 4) float32` | `float4` | `float4` | `float4` |
+| `float2` | `(..., 2) float32` | `float2` | `float2` | `float2` |
+| `float4` | `(..., 4) float32` | `float4` | `float4` | `float4` |
 | `int` | `int32` | `int` | `int` | `int` |
 | `int32` | `int32` | `int` | `int` | `int` |
 | `short` | `int16` | `short` | `short` | `short` |
 | `complex64` | `complex64` | `float2` | `float2` | `float2` |
+
+`float2` and `float4` are array types (`in`, `out`, `inout`, `out_like`); a scalar `float2` or
+`float4` is refused. In Python they are float32 arrays whose last axis holds the lanes, 2 or 4;
+the kernel sees one vector per element. Everything that measures the array counts vectors: the
+dimension hints below see the shape without the lane axis (`size_of` of a `(100, 4)` float4 array
+is 100), and so does the default dispatch size. `out_like v` of a float4 `v` has `v`'s shape;
+`out_like float v` drops the lane axis. Other dtypes are converted to float32, and an array whose
+last axis is not 2 or 4 raises `ValueError`. numbax ports receive the `(..., 2)` or `(..., 4)`
+array itself. The bundle records a vector parameter's lane count (`"lanes": 2` or `4`, left out
+when 1), and yapocis-rs (rustcpu, and its own Metal, OpenCL and CUDA runtimes) measures such
+arguments per vector in the same way. `resident` vector arrays are not supported.
+
+`float3` is not a type: OpenCL and Metal store a `float3` in 16 bytes and CUDA in 12, so no
+`(..., 3)` array matches every backend. Use `float4` and ignore the last lane.
 
 ### Dimension Hints
 

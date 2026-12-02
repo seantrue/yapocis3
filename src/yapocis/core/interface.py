@@ -5,7 +5,10 @@
 #
 
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
+
+import numpy as np
 
 from yapocis.interfaces import find_interface
 
@@ -22,6 +25,11 @@ class KernelParamSpec:
     np_dtype: str
     derived: bool
     derived_from: str
+
+    @property
+    def lanes(self) -> int:
+        """Floats per element: 2 for float2, 4 for float4, else 1 (B24)."""
+        return VECTOR_LANES.get(self.data_type, 1)
 
 
 @dataclass
@@ -54,8 +62,54 @@ ctype_to_nptype = {
     "f16": "float16",  # alias; listed before "half" so the reverse map gives "half"
     "half": "float16",
     "double": "float64",
+    # Vector types (B24): a float2 or float4 array is a (..., 2) or (..., 4) float32 array in
+    # Python, and the GPU backends hand it over one vector per element (`vector_dtype`).
+    # float3 is not supported: OpenCL and Metal pad it to 16 bytes, CUDA does not.
+    "float2": "float32",
+    "float4": "float32",
 }
-nptype_to_ctype = {value: key for (key, value) in ctype_to_nptype.items()}
+VECTOR_LANES = {"float2": 2, "float4": 4}
+nptype_to_ctype = {
+    value: key for (key, value) in ctype_to_nptype.items() if key not in VECTOR_LANES
+}
+
+
+@cache
+def vector_dtype(lanes: int) -> np.dtype:
+    """One float2 or float4 as a numpy element: `lanes` float32s, 8 or 16 bytes."""
+    return np.dtype([("v", np.float32, (lanes,))])
+
+
+def param_dtype(param: "KernelParamSpec"):
+    """The numpy type a GPU backend gives a parameter: the scalar type (np.float32, ...), or for
+    float2/float4 the dtype of one vector per element."""
+    if param.lanes > 1:
+        return vector_dtype(param.lanes)
+    return getattr(np, param.np_dtype)
+
+
+def as_vectors(arr, lanes: int, name: str) -> np.ndarray:
+    """A (..., lanes) float32 array as a (...) array of vectors, sharing its memory when it can.
+
+    Sizes, `size_of`, `out_like` and dispatch then count vectors, not floats.
+    """
+    arr = np.asarray(arr)
+    if arr.ndim == 0 or arr.shape[-1] != lanes:
+        raise ValueError(
+            f"{name}: a float{lanes} argument is a (..., {lanes}) float32 array, got shape {arr.shape}"
+        )
+    arr = np.ascontiguousarray(arr, dtype=np.float32)
+    return arr.view(vector_dtype(lanes))[..., 0]
+
+
+def from_vectors(arr: np.ndarray) -> np.ndarray:
+    """Undo `as_vectors`: an array of vectors as (..., lanes) float32, sharing its memory."""
+    if arr.dtype.names == ("v",) and arr.dtype.fields["v"][0].base == np.float32:
+        lanes = arr.dtype.fields["v"][0].shape[0]
+        return (
+            arr.reshape(arr.shape + (1,)).view(np.float32).reshape(arr.shape + (lanes,))
+        )
+    return arr
 
 
 def scan_kernel_parameters(kernel):
@@ -266,6 +320,11 @@ def get_interfaces(s: str) -> list[InterfaceSpec]:
                             else role
                         )
                         pointer = "*"
+                    if not hint and dtype in VECTOR_LANES:
+                        raise ValueError(
+                            f"{name}: {dtype} is an array type (in, out, inout or resident); "
+                            "a scalar float2 or float4 is not supported"
+                        )
                     np_dtype = ctype_to_nptype.get(dtype, dtype)
                     kernel_parameters.append(
                         KernelParamSpec(
