@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 from typing import Any
 
@@ -38,28 +39,35 @@ def get_all_backends():
     return ALL_BACKENDS
 
 
+def _has_device(device_module: str) -> bool:
+    """Whether a GPU backend's package imports and lists at least one device.
+
+    `device_module` is the backend's module with `get_available_device_names()`. An import that
+    fails, or a driver with no platform or no device (pyopencl on a machine without an OpenCL
+    driver raises PLATFORM_NOT_FOUND_KHR), makes the backend unavailable.
+    """
+    try:
+        return bool(importlib.import_module(device_module).get_available_device_names())
+    except Exception:
+        return False
+
+
 def get_backends() -> list[str]:
+    """The backends this machine can run: a GPU backend only when it has a device (B25, #119).
+
+    numbax and rustcpu run on the CPU, so their package importing is enough. Looked at once per
+    process.
+    """
     global _backends
     if _backends is None:
         backends = []
-        try:
-            import pyopencl
-
-            backends.append("ocl")
-        except:
-            pass
-        try:
-            import pymetallic
-
-            backends.append("metal")
-        except:
-            pass
-        try:
-            import pycuda
-
-            backends.append("cuda")
-        except:
-            pass
+        for backend, device_module in (
+            ("ocl", "yapocis.ocl.device"),
+            ("metal", "yapocis.metallic.device"),
+            ("cuda", "yapocis.cu.device"),
+        ):
+            if _has_device(device_module):
+                backends.append(backend)
         try:
             import numba
 
