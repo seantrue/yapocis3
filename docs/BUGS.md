@@ -80,7 +80,7 @@ The list was started on 2026-11-11 by the plum coordinator, from issues already 
 - Context: found building the chroma_zc extension. `docs/kernel-development/interface-files.md` listed `float2`, `float3` and `float4` as interface types (numpy `(n, k) float32`). The parser's type list accepted `float4` but not `float2` or `float3`. `ctype_to_nptype` in `core/interface.py` had no vector entries, so `float4` became `np_dtype = "float4"`, and a call failed with `AttributeError: module 'numpy' has no attribute 'float4'` (seen on Metal, in `metallic/kernel.py` `prepare_arguments`). chroma_zc works around it by declaring tensor buffers `float` in its interfaces and reading `float4` in the kernels.
 - Design: the maintainer, 2026-12-02: `float2` and `float4`, as `(..., 2)` and `(..., 4)` float32 arrays ("float2 + float4"); no `float3` ("Not supporting float3"), since OpenCL and Metal store it in 16 bytes and CUDA in 12.
 - Issue: none
-- Fixed: 2026-12-02, branch `fix/b24-vector-types`
+- Fixed: 2026-12-02, PR #121
 
 ### B18. `simplex3d` on NVIDIA OpenCL is a different noise field
 
