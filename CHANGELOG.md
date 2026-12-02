@@ -13,10 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Graphics: the OpenCL, Metal and CUDA `lines`, `triangles` and `mesh_triangles` kernels skip a shape when the pixel is outside its bounding box, widened by its reach. No other pixel changes; on 10,000 small shapes they run 1.4-3.8x faster on Metal and OpenCL (M4 Max), and triangles 1.4-3.6x faster on CUDA (RTX 3080), where lines gain nothing.
 - The default backend on a machine whose only OpenCL device is PoCL's (OpenCL on the CPU): with `YAPOCIS_BACKEND` unset, yapocis now uses `rustcpu` there when the `yapocis_rs` package is installed, otherwise `numbax`, where it used PoCL. `YAPOCIS_BACKEND=ocl`, or `YAPOCIS_DEVICE` naming the device, still selects PoCL. Beside another OpenCL device, PoCL is no longer the default device (it could win over a vendor's CPU runtime).
 
 ### Fixed
 
+- Graphics: the OpenCL, Metal and CUDA `triangles` kernels (`Graphics1`, `Graphics4`) drew a zero-area triangle (collinear corners, or two equal corners) as a line across the whole image; they now draw nothing, as numbax and `mesh_triangles` already did.
 - 3-D simplex noise on NVIDIA OpenCL was a different field from every other backend's (off by up to 0.19): NVIDIA's compiler mis-indexes a `constant float3` array. The gradient table is now `float4`. Other backends' output is unchanged.
 - FFTs of sizes that take the direct DFT path (above 256 samples in a batch, or any size the radix-2 path does not take) were off by up to 0.12 on values near 500, differently on each device: the angle was a float32 product that reached thousands of radians. It is now reduced exactly in integers, and every backend is within 0.0004 of float64. Spectrograms with windows above 256 samples change by up to 0.05.
 - The CUDA `filterImage3` kernel read 12 bytes a pixel where OpenCL and Metal read 16, so one buffer gave different results there. It now reads 16. `Anisodiff` never called it (it pads to four planes), so its results are unchanged.
