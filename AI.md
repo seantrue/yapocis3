@@ -64,6 +64,22 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-02: float2 and float4 interface parameters, B24 (Claude Opus 5.5)
+
+The maintainer filed B24 ("bug: add float4 to yapocis interface spec") while building the chroma_zc extension, then said "Fix b24,b25" and chose, when asked, float2 and float4 as `(..., 2)`/`(..., 4)` float32 arrays and no float3.
+
+**What the AI did (~135 LOC across 9 files, ~200 of tests):**
+- **`core/interface.py`:** float2/float4 map to float32 with a lane count (`KernelParamSpec.lanes`, from the type); the float32 → `float` reverse map is unchanged. `as_vectors`/`from_vectors` turn a `(..., k)` float32 array into an array of k-float records sharing its memory, and back. A scalar float2/float4 is refused when the interface is read.
+- **GPU backends (`core/kernel_base.py`, the three `prepare_arguments`):** a call's vector arguments become record arrays before anything measures them, so `size_of` and the other dimension hints, `out_like` shapes and the default dispatch all count vectors with no other change; results go back to `(..., k)` float32. Resident vector arrays are refused.
+- **numbax:** the port gets the `(..., k)` array; dimension hints and `out_like` shapes drop or add the lane axis to match.
+- **Bundle:** `param_entry` refuses a vector parameter, since the bundle has no lane count and yapocis-rs would size its buffers in floats.
+- **Parser** accepts `float2`; the interface docs drop `float3` and say how vector arrays are shaped and sized.
+- **Tests:** `tests/backend/test_vector_types.py` writes a project interface with a float4 → float kernel and a float2 → float2 kernel for every backend, and checks values, shapes, dtype conversion, the wrong-lane error, parsing, the scalar refusal and the memory sharing.
+
+**Defect caught by the full suite:** the new tests passed alone and failed inside the suite (`vectest_b24 not found`): the interface and kernel registries keep the folders they first saw for the whole process. The fixture now clears their caches, as `test_bundle_export.py` already does.
+
+**Checked:** Mac (M4 Max), `-m "not performance"` with CI's commonkit run folder: 1892 passed, 59 skipped, 1 xfailed. yellowfin, the new test file in a fresh venv from the branch: OpenCL, CUDA and numbax 23 passed; CUDA alone on each card (RTX 3080, RTX 3060, Tesla P40) 11 passed. A device manager taking a record array was checked first on Metal and OpenCL.
+
 ### 2026-12-02: the graphics fix brought onto main (Claude Opus 5.5)
 
 The maintainer asked to merge yapocis3 #112, yapocis-rs #29 and impressionist #89 together. #112 conflicted with main after the colour branch (#113) landed: only AI.md and CHANGELOG.md, both resolved by keeping both sides (the graphics "Changed" bullet joins main's Changed section). No kernel file conflicted.

@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from yapocis.core.interface import as_vectors, from_vectors
 from yapocis.utils.stereo_typing import Array
 
 
@@ -76,6 +77,21 @@ class KernelBase(ABC):
                 iarg += 1
         self.argspecs = argspecs
         self.posbyname = posbyname
+
+    def _as_vectors(self, args, resident_arrays=None):
+        """The call's arguments with each float2/float4 array as an array of vectors (B24)."""
+        vectors = [p for p in self.params if not p.derived and p.lanes > 1 and p.hint]
+        if not vectors:
+            return args
+        if resident_arrays:
+            raise ValueError(
+                f"{self.name}: resident arrays are not supported with float2/float4 parameters"
+            )
+        args = list(args)
+        for p in vectors:
+            i = self.posbyname[p.name]
+            args[i] = as_vectors(args[i], p.lanes, p.name)
+        return tuple(args)
 
     def handle_in(self, arg, dtype):
         """
@@ -154,7 +170,7 @@ class KernelBase(ABC):
         rvals = []
         for arg, buf in self.returns:
             self.read(arg)
-            rvals.append(arg)
+            rvals.append(from_vectors(arg))
         self.returns = []
         if len(rvals) == 0:
             return None
@@ -352,6 +368,8 @@ class KernelBase(ABC):
         async_exec = kwargs.pop("async_exec", self.kernel_manager._default_async)
         resident_arrays = kwargs.pop("resident", None)
 
+        # float2/float4 arrays as one vector per element, so sizes and dispatch count vectors (B24)
+        args = self._as_vectors(args, resident_arrays)
         # Store args for use in hooks; cleared in the finally (#100)
         self._current_args = args
         try:

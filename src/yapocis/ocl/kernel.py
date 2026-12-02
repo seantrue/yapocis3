@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pyopencl
 
+from yapocis.core.interface import param_dtype
 from yapocis.core.kernel_base import KernelBase
 
 
@@ -56,7 +57,7 @@ class Kernel(KernelBase):
             param = self.params[iparam]
             if not param.np_dtype:
                 print(param)
-            dtype = getattr(np, param.np_dtype)
+            dtype = param_dtype(param)
             iarg = self.posbyname[param.derived_from]
             if not param.hint and not param.dim:
                 arg = args[iarg]

@@ -28,9 +28,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from commonkit import digest as ck_digest
-
 import yaml
+from commonkit import digest as ck_digest
 
 from yapocis.core.interface import InterfaceSpec, KernelParamSpec, KernelSpec
 from yapocis.core.kmgr_base import SOURCE_EXTENSIONS, prepare_program
@@ -295,6 +294,12 @@ def takes_global_size(symbol: str, cuda_source: str) -> bool:
 
 
 def param_entry(p: KernelParamSpec) -> ParamEntry:
+    if p.lanes > 1:
+        # The bundle has no lane count, so yapocis-rs would size a float2/float4 buffer in floats
+        # where the GPU backends count vectors (B24). Refuse rather than mis-size it.
+        raise ValueError(
+            f"{p.name}: {p.data_type} parameters are not in the bundle format yet"
+        )
     if p.dim:
         return ParamEntry(
             name=p.name,

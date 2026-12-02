@@ -4,6 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from yapocis.core.interface import as_vectors
+
 
 class Kernel:
     """Callable wrapper for a Python/Numba kernel.
@@ -59,14 +61,22 @@ class Kernel:
             if not p.derived:
                 posbyname[p.name] = iarg
                 iarg += 1
+        # float2/float4 (B24): the port gets the (..., lanes) float32 array; sizes and out_like
+        # shapes count vectors, as on the GPU backends
+        lanes = {q.name: getattr(q, "lanes", 1) for q in self._norm if not q.derived}
+        args = list(args)
+        for q in self._norm:
+            if not q.derived and getattr(q, "lanes", 1) > 1 and q.hint:
+                i = posbyname[q.name]
+                as_vectors(args[i], q.lanes, q.name)  # checks the shape
+                args[i] = np.ascontiguousarray(args[i], dtype=np.float32)
         # Prepare arguments
         for ip, p in enumerate(self._norm):
             if p.dim:
-                base = (
-                    args[posbyname[p.name]]
-                    if p.name in posbyname
-                    else args[posbyname[p.derived_from]]
-                )
+                source = p.name if p.name in posbyname else p.derived_from
+                base = args[posbyname[source]]
+                if lanes.get(source, 1) > 1:
+                    base = base[..., 0]
                 # Explicit dimension specifiers: dim_0_of through dim_9_of
                 if p.dim.startswith("dim_") and p.dim.endswith("_of"):
                     # Extract N from "dim_N_of"
@@ -96,7 +106,12 @@ class Kernel:
                 # Allocate like-shaped output, but honor declared dtype
                 dtype = getattr(p, "np_dtype", None) or getattr(p, "data_type", None)
                 np_dtype = np.dtype(dtype) if dtype is not None else like.dtype
-                out = np.empty(like.shape, dtype=np_dtype)
+                shape = like.shape
+                if lanes.get(p.derived_from, 1) > 1:
+                    shape = shape[:-1]
+                if getattr(p, "lanes", 1) > 1:
+                    shape = shape + (p.lanes,)
+                out = np.empty(shape, dtype=np_dtype)
                 prepared_args[ip] = out
                 returns.append(out)
             elif p.hint == "out":
