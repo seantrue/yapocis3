@@ -1,0 +1,33 @@
+interface colorspace {
+    # Standard colour spaces to and from sRGB-encoded RGB (0-1 floats); ranges and formulas
+    # are in docs/library/colorspace.md. These kernels take planes and give planes.
+    kernel rgb2hls(in float r, in float g, in float b, out_like float r, out_like float r, out_like float r);
+    kernel hls2rgb(in float h, in float l, in float s, out_like h, out_like h, out_like h);
+    kernel rgb2lab(in float r, in float g, in float b, out_like float r, out_like float r, out_like float r);
+    kernel lab2rgb(in float l, in float a, in float b, out_like l, out_like l, out_like l);
+    kernel rgb2luv(in float r, in float g, in float b, out_like float r, out_like float r, out_like float r);
+    kernel luv2rgb(in float l, in float u, in float v, out_like l, out_like l, out_like l);
+    kernel rgb2ycrcb(in float r, in float g, in float b, out_like float r, out_like float r, out_like float r);
+    kernel ycrcb2rgb(in float y, in float cr, in float cb, out_like y, out_like y, out_like y);
+    # The same conversions on interleaved (W, H, depth) images. One work-item per pixel; the
+    # kernels index gid*depth with no bounds check, and copy a fourth channel through.
+    kernel rgb2hls3(depth_of rgb, in float rgb, out_like rgb);
+    with { dispatch_size (dim_0_of rgb * dim_1_of rgb); };
+    kernel hls2rgb3(depth_of hls, in float hls, out_like hls);
+    with { dispatch_size (dim_0_of hls * dim_1_of hls); };
+    kernel rgb2lab3(depth_of rgb, in float rgb, out_like rgb);
+    with { dispatch_size (dim_0_of rgb * dim_1_of rgb); };
+    kernel lab2rgb3(depth_of lab, in float lab, out_like lab);
+    with { dispatch_size (dim_0_of lab * dim_1_of lab); };
+    kernel rgb2luv3(depth_of rgb, in float rgb, out_like rgb);
+    with { dispatch_size (dim_0_of rgb * dim_1_of rgb); };
+    kernel luv2rgb3(depth_of luv, in float luv, out_like luv);
+    with { dispatch_size (dim_0_of luv * dim_1_of luv); };
+    kernel rgb2ycrcb3(depth_of rgb, in float rgb, out_like rgb);
+    with { dispatch_size (dim_0_of rgb * dim_1_of rgb); };
+    kernel ycrcb2rgb3(depth_of ycrcb, in float ycrcb, out_like ycrcb);
+    with { dispatch_size (dim_0_of ycrcb * dim_1_of ycrcb); };
+    # The sRGB transfer curve, value by value, on an array of any shape.
+    kernel srgb_decode(in float input, out_like input);
+    kernel srgb_encode(in float input, out_like input);
+};

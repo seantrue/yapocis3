@@ -46,8 +46,9 @@ class Anisodiff(BoundKernels):
     def pad_planes(image):
         """Pad a 3-plane image to 4 planes, so it runs through the 4-plane kernel.
 
-        float3 is 16 bytes in OpenCL/Metal but 12 in CUDA, so no single 3-plane
-        buffer layout reads correctly on every backend.
+        The 3-plane kernel reads four floats a pixel on every backend (a float3
+        is 16 bytes in OpenCL and Metal, and the CUDA kernel reads float4 to
+        match), so a (W, H, 3) array does not fit it.
         Returns (array, padded).
         """
         if image.ndim == 3 and image.shape[2] == 3:

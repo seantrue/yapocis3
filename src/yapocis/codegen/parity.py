@@ -41,9 +41,10 @@ from .bundle import Manifest, load_bundle_config
 # power-of-two sizes and explicit local sizes; the FFT library port has its own tests).
 SKIP = {"cnn", "vgg16", "graphics", "graphics4", "truetrace", "fft"}
 
-# Individual kernels the Python library layer never calls because their device
-# layout is not portable: float3 is 16 bytes on OpenCL/Metal and 12 on CUDA, so
-# the 3-plane anisodiff kernel reads past the buffer (lib/anisodiff.py pads to 4).
+# Individual kernels the Python library layer never calls: the 3-plane anisodiff
+# kernel reads four floats a pixel on every backend (a float3 is 16 bytes on
+# OpenCL and Metal, and the CUDA kernel reads float4 to match), so it reads past
+# a (W, H, 3) array (lib/anisodiff.py pads to 4 planes and uses filterImage4).
 SKIP_KERNELS = {("anisodiff", "filterImage3")}
 
 
@@ -59,7 +60,7 @@ def skipped(interface: str, kernel: str) -> bool:
 
 # Synthetic image shape for array inputs (yapocis convention: shape[0]=width, shape[1]=height)
 SHAPE = (48, 40)
-DEPTH_BY_INTERFACE = {"hsi": 3, "colormath": 3}
+DEPTH_BY_INTERFACE = {"hsi": 3, "colormath": 3, "colorspace": 3}
 KERNEL_SHAPES = {
     # (interface, kernel) -> shape for array inputs
     # separate planes: at the interface's depth they fill a third of each output
@@ -79,8 +80,27 @@ KERNEL_SHAPES = {
     ("mandelbrot", "mandelbrot"): (64 * 64,),
     ("audio", None): (4096,),
 }
+# colorspace: every conversion has a kernel on separate planes beside the interleaved one
+# (which takes the interface's depth), and the sRGB curve works value by value.
+KERNEL_SHAPES.update(
+    {
+        ("colorspace", name): SHAPE
+        for name in (
+            "rgb2hls",
+            "hls2rgb",
+            "rgb2lab",
+            "lab2rgb",
+            "rgb2luv",
+            "luv2rgb",
+            "rgb2ycrcb",
+            "ycrcb2rgb",
+            "srgb_decode",
+            "srgb_encode",
+        )
+    }
+)
 # Explicit global sizes where the Python library layer passes one
-GLOBAL_BY_DEPTH = {"hsi", "colormath", "zcs", "anisodiff"}
+GLOBAL_BY_DEPTH = {"hsi", "colormath", "colorspace", "zcs", "anisodiff"}
 
 SCALARS: dict[str, Any] = {
     "maxiter": 40,

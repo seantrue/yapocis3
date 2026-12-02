@@ -40,6 +40,29 @@ def get_available_devices(aliases: bool = True) -> dict[str, "Device"]:
     return devices
 
 
+def is_pocl(device) -> bool:
+    """Whether an OpenCL device is PoCL's (Portable Computing Language: OpenCL on the CPU).
+
+    Its device names vary ("cpu", "pthread-<the CPU's name>"), so it is known by the driver's
+    version string ("OpenCL 3.0 PoCL 7.2 ...", "OpenCL 1.2 pocl HSTR: ...") or its platform's
+    name. PoCL is not a target (the maintainer, 2026-11-30: "Do not bother with PoCL -- revert
+    to rustcpu if PoCL is the only OpenCL available"): it is never the default device while
+    another exists, and `yapocis.core.get_backend` leaves OpenCL when it is the only one.
+    """
+    try:
+        if "pocl" in str(device.version).lower():
+            return True
+        return "portable computing language" in str(device.platform.name).lower()
+    except Exception:
+        return False
+
+
+def only_pocl() -> bool:
+    """Whether OpenCL has devices here and every one of them is PoCL's."""
+    devices = list(get_available_devices(aliases=False).values())
+    return bool(devices) and all(is_pocl(d) for d in devices)
+
+
 def pick_default_device(device_names: list[str]) -> str:
     dns = {dn.lower(): dn for dn in device_names if isinstance(dn, str)}
     preferences = ("nvidia", "amd", "intel")
@@ -73,7 +96,9 @@ def get_device(device_name: str | None = None) -> "Device":
         raise RuntimeError("No OpenCL devices found")
     device_names = list(devices.keys())
     if not device_name:
-        device_name = pick_default_device(device_names)
+        # PoCL is not a default while another device exists (see is_pocl)
+        hardware = [n for n in device_names if isinstance(n, str) and not is_pocl(devices[n])]
+        device_name = pick_default_device(hardware or device_names)
         print(f"Defaulting to {device_name}")
     if device_name not in devices:
         try:

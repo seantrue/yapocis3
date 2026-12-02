@@ -35,6 +35,7 @@ magnitude, direction = grad.gradient(image, stride=3)
 
 ### Color Processing
 - {doc}`colormath` - Color space transformations (RGB, XYZ, Lab)
+- {doc}`colorspace` - HLS, Lab, Luv, YCrCb and the sRGB curve
 - {doc}`hsi` - HSI color space conversion
 - {doc}`channels` - Channel manipulation utilities
 
@@ -73,6 +74,7 @@ magnitude, direction = grad.gradient(image, stride=3)
 anisodiff
 channels
 colormath
+colorspace
 convolve
 convolve-kernels
 fft

@@ -184,8 +184,11 @@ iterations = prog.mandelbrot(plane, 256)  # int16 iteration counts, same shape a
 
 - Provides a CPU backend that runs without GPU hardware
 - Uses Numba's JIT compilation for Python/NumPy code
-- Not selected automatically: the default backend is `ocl`, so set `YAPOCIS_BACKEND=numba` (or pass
-  `backend="numba"`) on machines without OpenCL
+- Not selected automatically, with one exception: the default backend is `ocl`, so set
+  `YAPOCIS_BACKEND=numba` (or pass `backend="numba"`) on machines without OpenCL. The exception
+  is a machine whose only OpenCL device is PoCL's (OpenCL on the CPU): with no backend named,
+  yapocis uses `rustcpu` there when the `yapocis_rs` package is installed, otherwise `numba`.
+  `YAPOCIS_BACKEND=ocl`, or `YAPOCIS_DEVICE` naming the device, still selects PoCL.
 - Useful for testing and development without GPU hardware
 
 ### Graphics Example

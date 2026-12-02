@@ -64,6 +64,95 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-02: the graphics fix brought onto main (Claude Opus 5.5)
+
+The maintainer asked to merge yapocis3 #112, yapocis-rs #29 and impressionist #89 together. #112 conflicted with main after the colour branch (#113) landed: only AI.md and CHANGELOG.md, both resolved by keeping both sides (the graphics "Changed" bullet joins main's Changed section). No kernel file conflicted.
+
+  - ~85 lines of kernel templates, ~93 of tests, ~50 of BUGS.md and changelog: NVIDIA OpenCL's 3-D simplex table, the FFT's DFT angle on every GPU backend, CUDA's three-plane anisodiff layout (B18 to B20); B21 to B23 recorded (2026-11-30)
+  - ~1,230 lines of kernels, interface, wrapper and parity cases, ~300 of tests, ~130 of docs and changelog: the `colorspace` interface (HLS, Lab, Luv, YCrCb, the sRGB curve) on every backend (2026-11-30)
+
+## Detailed Contributions
+
+### 2026-11-30: the colour branch brought onto the kernel fixes (Claude Fable 5.2)
+
+**What the maintainer decided.** Card 20A of the leakage decisions, and "start 20A once 114 is merged": the colour branch is merged with main (which now holds #114), the Rust library's bundle is regenerated from the result, and the two colour pull requests merge, the Rust one first.
+
+**What the AI did.** Merged main into `feat/colorspace-kernels`. One conflict, in this file: both sides had added a summary line and an entry at the same place. Both are kept; the AI's first resolution duplicated the "Detailed Contributions" heading and left the colour summary line under it, which it saw on reading the result and corrected.
+
+**Checked.** M4 Max, every backend installed there (ocl, metal, numbax, rustcpu): `tests/lib`, `tests/backend` and the bundle export test, 1,268 collected, no failure (pytest exit 0), with the kernel fixes and the colour kernels together.
+
+**The Rust pin.** yapocis-rs #31 merged (`8364763`), with its bundle regenerated from this branch at `32a3c8c`. `YAPOCIS_RS_REF` is moved to that merge, so the rustcpu job has the colour port. On the old pin the job ran 648 passed and 25 errors, every error a `colorspace` test on rustcpu ("RustCpu compile failed for colorspace"), as expected before the move.
+
+**A second merge of main,** after #118 (PoCL is no longer the default) merged there: conflicts in this file and the changelog, where both sides had added at the same place. Both are kept.
+
+### 2026-11-30: PoCL is no longer the default (Claude Fable 5.2)
+
+**What the maintainer decided.** "Do not bother with PoCL -- revert to rustcpu if PoCL is the only OpenCL available." Asked whether the Python library should do the same (it always started on OpenCL), the maintainer chose: with no backend named and PoCL the only OpenCL device, use rustcpu when yapocis_rs is installed, and "without yapocis_rs fall back to the Numba backend".
+
+**What the AI did.**
+- `core/__init__.py` (~45 LOC): `default_backend()` is what `get_backend()` uses when `YAPOCIS_BACKEND` is unset. It is `ocl` as before, except where every OpenCL device is PoCL's: then `rustcpu` if `yapocis_rs` imports, else `numbax` if Numba does, else still `ocl`. The devices are looked at once per process. The AI's reading, not the maintainer's words: `YAPOCIS_BACKEND=ocl` and `YAPOCIS_DEVICE` still select PoCL, and a machine with no OpenCL device at all behaves as before (an error from OpenCL).
+- `ocl/device.py` (~26 LOC): `is_pocl` knows PoCL by its driver's version string or its platform's name (its device names vary: "cpu", "pthread-<the CPU's name>"); the default device is never PoCL while another exists. Before, PoCL's "pthread-Intel(R) ..." name could win over Intel's own CPU runtime.
+- `lib/fft.py` and `utils/basic.py` (~9 LOC) read the backend through the same default; they had their own `"ocl"`.
+- Tests: `tests/backend/test_default_backend.py` (124 LOC, 17 cases) with stand-in devices carrying the strings the real drivers report; no device is opened.
+
+**Checked.** M4 Max: `tests/backend` and `tests/lib/fft` ran with no failure (pytest exit 0). Linux test host, where PoCL sits beside NVIDIA's driver and Intel's CPU runtime: a probe of the real drivers marks only PoCL's device, the default backend stays `ocl` and the default device the RTX 3080; the new tests and the backend-selection tests pass there.
+
+**Defect in the AI's own work.** One new test expected the default device's name where the existing code returns its index when only one device exists; the test was wrong and was corrected.
+
+**Not checked.** A machine whose only OpenCL is PoCL: the rule there is held by the tests with stand-in devices.
+
+### 2026-11-30: the Rust pin moved to the merged kernel fix; B21 to B23 filed (Claude Fable 5.2)
+
+**What the maintainer decided.** "merge 32,33,34" (the three yapocis-rs pull requests, the first of which carries this branch's kernel fixes and the CPU port's DFT) and, of the defects found on the way, "File all four".
+
+**What the AI did.** `YAPOCIS_RS_REF` in CI moves from `e45f6e0` to yapocis-rs main at `b3491d7` (the merge of #34, which contains #32 and #33): without it `test_dft_path_matches_numpy[rustcpu]` runs against the old CPU port and fails. `docs/BUGS.md` B21, B22 and B23 now carry their issues, #115, #116 and #117.
+
+**Not checked here.** CI on this branch was red before any test ran (the shared set-up step, yapocis-rs #35); the fix for that is yapocis-rs #36, not merged yet.
+
+### 2026-11-30: three kernel defects that only NVIDIA showed (Claude Fable 5.2)
+
+**Requested by the maintainer.** Three tests of the Rust library failed on the Linux test host (RTX 3080), on its main branch as well as on the colour-space branch. Asked what to do about them, the maintainer picked the option "Fix them now, before the colour pull requests merge". All three causes were in this repository's kernels.
+
+**What the AI did.**
+- **3-D simplex noise on NVIDIA OpenCL (B18).** Found by experiment on the card: build options made no difference, the gradient hash was right, and the output became right as soon as `constant float3 grad3[]` was declared `float4`. NVIDIA's compiler indexes a constant `float3` array with the wrong stride. `kernels/ocl/simplex.mako` now stores the table as `float4` and reads `.xyz` (~13 lines). Apple's OpenCL output is identical, bit for bit, before and after.
+- **The DFT path of the FFT (B19).** `fft1d` and `fft1d_batch` fall back to a direct DFT whose angle was a float32 product reaching n squared. Measured against float64 `numpy.fft.fft` before the change: up to 0.12 at 1,000 samples on values near 500, different on each device; numbax was right. The seven loops in the OpenCL, Metal and CUDA templates now keep `i k mod n` exactly in integers (~50 lines). After: every backend within 0.0004 at 512 and 1,000 samples.
+- **CUDA `filterImage3` (B20).** It took `float3 *` (12 bytes in CUDA, 16 in OpenCL and Metal). It now takes `float4 *` and touches three floats (~20 lines in `kernels/cuda/anisodiff.mako`). Two comments that said no single layout works on every backend were corrected.
+- **Tests** (~93 lines): the DFT path against `numpy.fft.fft` at 512 and 1,000 samples on every backend; a device's 3-D noise against the numba port's values; no `constant float3` array in any OpenCL kernel; `filterImage3` against `filterImage4`'s first three planes.
+- **Bugs recorded, not fixed** (`docs/BUGS.md` B21 to B23, ~20 lines): Metal's `simplex3d` writes 300 of 12,000 voxels, CUDA's leaves 300 a slice unwritten, and OpenCL stores x and y transposed relative to the documented volume. They were found by the same probe. The new 3-D test is an expected failure on Metal and CUDA and compares sorted values, so it does not depend on the layout.
+
+**Checked.** Mac (M4 Max; OpenCL, Metal, numbax): the whole suite without the performance tests, 1,392 passed, 29 skipped, 1 expected failure (B21). Linux test host (CUDA, NVIDIA OpenCL, numbax): the FFT, simplex, anisodiff and bundle-export tests, 223 passed, 1 expected failure (B22). The rustcpu backend was not run here: its port of the DFT is in the Rust library's matching change.
+
+**Defect in the AI's own work.** `ruff format` on the three test files also reformatted lines the change did not touch; caught reading the diff before the commit, and undone.
+
+**Not done.** B21 to B23. The spectrogram fixtures the Rust library vendors change with B19 and are re-recorded there.
+
+### 2026-11-30: colorspace, HLS, Lab, Luv, YCrCb and the sRGB curve on every backend (Claude Fable 5.2)
+
+**Requested by the maintainer:** "Don't use opencv for color Conversion. Use the yapocis wrappers", for software built on yapocis; then, after a check that yapocis's existing colour kernels agree with other implementations, "Build the yapocis kernels you need on a dev branch". yapocis had HSI, the RGB/XYZ matrices and xyY; it had no HLS, Lab (beyond an unexposed, forward-only `rgb2lab3` in `hsi.mako` that reads green and blue swapped), Luv, YCrCb or sRGB curve.
+
+**What Claude wrote (~1,650 lines, branch `feat/colorspace-kernels`).**
+
+- **The interface (`interfaces/colorspace.interface`, 33 lines):** eight conversions on separate planes, the same eight on interleaved images (a fourth channel is copied through), and `srgb_decode` / `srgb_encode`.
+- **The maths (`kernels/ocl/colorspace_math.mako`, 166 lines, copied unchanged to `metal/` and `cuda/`):** scalar, single-precision functions, with the language differences (`float3` constructor, `pow`, `cbrt`, `inline`) behind eight macros that each backend's `colorspace.mako` defines (~60 lines each). A test fails if the three copies differ. Metal has no `cbrt`, so its template uses `pow` and one Newton step.
+- **The Numba kernels (`kernels/numbax/colorspace.py`, 353 lines):** the same formulas in double precision, rounded to float32 when stored.
+- **The wrapper (`lib/colorspace.py`, 101 lines, and its generated stub):** `ColorSpace`, with the image methods passing one work item per pixel as `HSI` does.
+- **Parity cases (`codegen/parity.py`, ~20 lines):** shapes for the new interface, so yapocis-rs can record fixtures.
+- **Tests (`tests/lib/processing/test_colorspace.py`, 296 lines, 76 cases per run on three backends):** each conversion against the published formulas worked in float64 NumPy (and `colorsys` for HLS), the inverse of the reference's output, round trips, planes against images, the copied fourth channel, the named colours, hue staying below 1, and the sRGB curve on three shapes.
+- **Docs:** `docs/library/colorspace.md`, the library index, the API page and the changelog.
+
+**Choices Claude made, for the maintainer to confirm.** Lab and Luv use colormath's `srgb_d65` matrix with its row sums as the white point and its double-precision inverse, and the CIE's exact constants (216/24389, 24389/27), not OpenCV's and scikit-image's six-figure matrix and rounded constants. YCrCb uses the exact BT.601 full-range factors (1/1.402, 1/1.772), not OpenCV's three-figure ones. HLS hue is in turns and runs the standard way round the wheel, the opposite of `HSI`'s. The unexposed `rgb2lab3` in `hsi.mako` is left as it was.
+
+**Measured.** Against the float64 references the GPU backends are within 0.00005 (Lab) and 0.0001 (Luv) on a scale of 100, and within 0.0000003 for HLS and YCrCb; Numba is within 0.000008. Against scikit-image 0.26 Lab is within 0.005 and Luv within 0.009. Against OpenCV 4.14's float32 Lab the difference is up to 0.41 on a photograph and 0.01 on a 33-step lattice; OpenCV differs from scikit-image by the same amounts, so the gap is OpenCV's. A round trip through the Lab kernels returns the photograph to within 0.000001 (OpenCV's own: 0.004). That OpenCV interpolates a table is Claude's inference from those numbers, not something read in its source.
+
+**Checked on:** OpenCL, Metal and Numba on an M4 MacBook (the whole suite without the performance tests: 1,460 passed, 29 skipped); CUDA, NVIDIA OpenCL and Numba on the Linux host with an RTX 3080 (the new test file and the bundle export tests, from a copy of the working tree). The rustcpu backend needs the matching port in yapocis-rs, which is on that repository's `feat/colorspace-kernels` branch; until a `yapocis_rs` wheel is built from it, this interface has no rustcpu kernels and CI's rustcpu job will fail on the new tests.
+
+**Defects in Claude's code, and how each was caught.**
+
+- **Black was not exactly zero in Lab and Luv** on the GPU backends (L = -0.00000006): `116 f - 16` cancels in single precision below the knee. Caught by Claude's first run printing the named colours; L and the inverse's linear branch are now written without the cancellation.
+- **The Numba HLS kernel returned a negative hue** (-0.000000017) for a red with a trace of blue: it wrapped a double-precision hue that rounds to 1.0 by subtracting 1. Caught by `test_hue_is_below_one`.
+- **A test demanded bit-equal results from the plane and image forms of a conversion.** NVIDIA's OpenCL compiler rounds the two `luv2rgb` kernels differently (by up to 0.000001). Caught by running the tests on the Linux host; the test now uses each space's tolerance.
+- **The first draft of the docs said OpenCV's Lab was within "a few thousandths"** of these kernels, written before measuring. The measurement (0.41 on a photograph) replaced it.
+
   - ~96 lines of kernels and ~53 of tests: graphics kernels skip zero-area triangles and shapes whose bounding box a pixel is outside (2026-11-20)
 
 ## Detailed Contributions
