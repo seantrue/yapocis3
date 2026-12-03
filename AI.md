@@ -64,6 +64,14 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-03 — commonkit pinned at 0.3 (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Update commonkit pins."
+
+**What the AI did:** `pyuncommonkit>=0.3.0` (was `>=0.2.0`), the lock and the environment from 0.2.0 to 0.3.0.
+
+**Checked:** `tests/backend`, all passed (133), run as CI runs them (`COMMONKIT_TEST_RUN` and a store root inside it). Run against the shared store instead, `test_hash_is_what_was_asked` fails by design: commonkit's guard refuses the real store.
+
 ### 2026-12-02: float2 and float4 interface parameters, B24 (Claude Opus 5.5)
 
 The maintainer filed B24 ("bug: add float4 to yapocis interface spec") while building the chroma_zc extension, then said "Fix b24,b25" and chose, when asked, float2 and float4 as `(..., 2)`/`(..., 4)` float32 arrays and no float3.

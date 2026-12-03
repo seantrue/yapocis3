@@ -32,7 +32,7 @@ dependencies = [
     "Pillow>=13.0.0",  # the first release outside all 41 Pillow advisories (#87)
     "numpy>=2.1.0",
     # Every digest goes through commonkit.digest (the commonkit hash facade).
-    "pyuncommonkit>=0.2.0",
+    "pyuncommonkit>=0.3.0",
     "pyyaml>=6.0.0",
     "pyparsing>=3.2.0",
     "scikit-image>=0.25.0",
