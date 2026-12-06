@@ -72,6 +72,8 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
 
 **Checked.** The new tests, 41, pass on OpenCL, Metal and numbax (a check confirmed the cases really build indexes of 800-4,000 entries rather than falling back); tier 0 on Metal, 874 tests, passed. Draw Shapes on the Pointillism touches: 12.4 s to 0.48 s on OpenCL, 13.3 s to 0.46 s on Metal, identical pixels. Virtual-Impressionist's exact-case replay on this branch: 163 passed, 1 failed (`gen_fft`: only its FFT outputs, from main's earlier direct-DFT fix; the case has no drawing node), and PlumImpress's replay against yapocis-rs's branch passed every case this Mac holds (165).
 
+**Merged.** #124 merged (3c65b86), then yapocis-rs #39 (09a3fd3), whose bundle names that merge; CI's `YAPOCIS_RS_REF` then moved from the branch commit to 09a3fd3.
+
 **Defects caught before commit.** The CUDA graphics template puts `extern "C" __kernel` on the line before each kernel, so the first wrapping left it outside the block and the tiled twins without it (seen in the rendered source); the test first put NaN corners into `Graphics1`, which rounds coordinates to integers (the test failed); an empty index would have reached the kernel as a zero-length buffer, so a chunk whose shapes are all off the image now draws nothing, as the kernel would. A planning error: the first design copied each tile's shape data per tile; an index of shape numbers replaced it. The test-affected plan chose `YAPOCIS_T0_BACKEND=cuda` on the Mac, so tier 0 was run on Metal by hand.
 
 ### 2026-12-03 — commonkit pinned at 0.3 (Claude Opus 5.5)
