@@ -16,4 +16,12 @@ interface graphics {
     extension res of ellipses(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor);
     kernel composite(width_of a, height_of a, inout float a, width_of lines, in int lines, in float pixels, in int ipixels,  width_of pixels);
     extension res of composite(width_of a, height_of a, resident float a, width_of lines, in int lines, in float pixels, in int ipixels,  width_of pixels);
+    # The same, over an index of screen tiles (yapocis.lib.kernel_tiling): each pixel loops
+    # over only the shapes that can reach its tile, in drawing order
+    kernel lines_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float distance, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res of lines_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float distance, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel triangles_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res of triangles_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel mesh_triangles_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res of mesh_triangles_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
 };

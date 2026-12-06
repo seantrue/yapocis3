@@ -1,3 +1,4 @@
+<%! from yapocis.lib import kernel_tiling %>
 /* Kernels that implement graphics primitives against a float array.
  * The float array is assumed to be a 2D array of floats, with the
  * first dimension being the width of the image, and the second
@@ -20,6 +21,7 @@
 #define DXDY2
 <%include file="helpers.mako" />
 
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel
 void lines(int width, int height,  READWRITE float *a, int nelements, READONLY float2 *coords, READONLY float *rdist, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -69,6 +71,7 @@ void lines(int width, int height,  READWRITE float *a, int nelements, READONLY f
     a[i] = color;
     barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 __kernel
 void rects(int width, int height,  READWRITE float *a, int nlines, READONLY float4 *coords, READONLY float *aa_widths, READONLY float2 *colors)
@@ -190,6 +193,7 @@ static __inline float dist_to_segment(float2 p, float2 a, float2 b) {
   return length(pa - h * ba);
 }
 
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel
 void triangles(int width, int height,  READWRITE float *a, int nlines, READONLY float2 *coords, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -240,11 +244,13 @@ void triangles(int width, int height,  READWRITE float *a, int nlines, READONLY 
     a[i] = color;
     barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 // mesh_triangles: triangles with a top-left fill rule, for meshes (a triangulated
 // polygon). A pixel exactly on an edge shared by two triangles belongs to only one
 // of them, so translucent fills are not blended twice along the seams. Unlike
 // triangles, pixels on a triangle's non-owning edges are not drawn.
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel
 void mesh_triangles(int width, int height,  READWRITE float *a, int nlines, READONLY float2 *coords, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -287,6 +293,7 @@ void mesh_triangles(int width, int height,  READWRITE float *a, int nlines, READ
     a[i] = color;
     barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
 __kernel

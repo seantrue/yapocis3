@@ -1,3 +1,4 @@
+<%! from yapocis.lib import kernel_tiling %>
 // Metal kernels for operating on HxWx4 arrays
 
 <%include file="constants.mako" />
@@ -7,6 +8,7 @@
 #define ONES ONE4
 #define ZEROS ZERO4
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void lines(constant int &width [[ buffer(0) ]],
                   constant int &height [[ buffer(1) ]],
                   device float4 *a [[ buffer(2) ]],
@@ -67,6 +69,7 @@ kernel void lines(constant int &width [[ buffer(0) ]],
   }
   a[i] = color;
 }
+</%block>
 
 kernel void rects(constant int &width [[ buffer(0) ]],
                   constant int &height [[ buffer(1) ]],
@@ -203,6 +206,7 @@ static inline float dist_to_segment(float2 p, float2 a, float2 b) {
   return length(pa - h * ba);
 }
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void triangles(constant int &width [[ buffer(0) ]],
                       constant int &height [[ buffer(1) ]],
                       device float4 *a [[ buffer(2) ]],
@@ -259,11 +263,13 @@ kernel void triangles(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+</%block>
 
 // mesh_triangles: triangles with a top-left fill rule, for meshes (a triangulated
 // polygon). A pixel exactly on an edge shared by two triangles belongs to only one
 // of them, so translucent fills are not blended twice along the seams. Unlike
 // triangles, pixels on a triangle's non-owning edges are not drawn.
+<%block filter="kernel_tiling.tiled_metal">
 kernel void mesh_triangles(constant int &width [[ buffer(0) ]],
                       constant int &height [[ buffer(1) ]],
                       device float4 *a [[ buffer(2) ]],
@@ -312,6 +318,7 @@ kernel void mesh_triangles(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+</%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
 kernel void ellipses(constant int &width [[ buffer(0) ]],

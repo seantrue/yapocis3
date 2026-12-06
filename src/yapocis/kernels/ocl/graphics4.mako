@@ -1,3 +1,4 @@
+<%! from yapocis.lib import kernel_tiling %>
 // Kernels for operating on HxWx4 arrays
 // array[,,3] is the "alpha" channel
 // The alpha channel is ignored (but must be present) for the input/output array (a)
@@ -10,6 +11,7 @@
 #define ONES ONE4
 #define ZEROS ZERO4
 
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel void lines(int width, int height, READWRITE float4 *a, int nelements,
                     READONLY float2 *coords, READONLY float *rdist,
                     READONLY float *aa_widths, READONLY float4 *colors) {
@@ -65,6 +67,7 @@ __kernel void lines(int width, int height, READWRITE float4 *a, int nelements,
   a[i] = color;
   barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 __kernel void rects(int width, int height, READWRITE float4 *a, int nelements,
                     READONLY float4 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
@@ -193,6 +196,7 @@ static __inline float dist_to_segment(float2 p, float2 a, float2 b) {
   return length(pa - h * ba);
 }
 
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel void triangles(int width, int height, READWRITE float4 *a, int nelements,
                         READONLY float2 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
   size_t i = get_global_id(0);
@@ -244,11 +248,13 @@ __kernel void triangles(int width, int height, READWRITE float4 *a, int nelement
   a[i] = pixel;
   barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 // mesh_triangles: triangles with a top-left fill rule, for meshes (a triangulated
 // polygon). A pixel exactly on an edge shared by two triangles belongs to only one
 // of them, so translucent fills are not blended twice along the seams. Unlike
 // triangles, pixels on a triangle's non-owning edges are not drawn.
+<%block filter="kernel_tiling.tiled_ocl">
 __kernel void mesh_triangles(int width, int height, READWRITE float4 *a, int nelements,
                         READONLY float2 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
   size_t i = get_global_id(0);
@@ -292,6 +298,7 @@ __kernel void mesh_triangles(int width, int height, READWRITE float4 *a, int nel
   a[i] = pixel;
   barrier(CLK_GLOBAL_MEM_FENCE);
 }
+</%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
 __kernel void ellipses(int width, int height, READWRITE float4 *a, int nelements,
