@@ -5,6 +5,7 @@ import os
 import numpy as np
 
 from ..utils.basic import chunker
+from . import kernel_tiling
 from .bound_kernels import BoundKernels
 
 # The drawing API takes points as (x, y) with x = column and y = row. The OCL,
@@ -30,6 +31,44 @@ def to_kernel_order(coords: np.ndarray, shape: str, kmgr) -> np.ndarray:
     if getattr(kmgr, "_backend_name", None) in XY_SHAPE_BACKENDS:
         return coords
     return np.ascontiguousarray(coords[:, KERNEL_ORDER[shape]])
+
+
+def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=False,
+               widths=None, aa_widths=None, write=None, read=None) -> None:
+    """Draw ``shape`` (lines, triangles, mesh_triangles) over ``image`` with ``kmgr``:
+    ``coords`` in kernel order, then the per-shape ``arrays`` in the kernel's order (lines:
+    widths, aa_widths, colors; triangles: aa_widths, colors).
+
+    Fewer than ``kernel_tiling.MIN_SHAPES`` shapes go to the plain kernel in one call.
+    Otherwise the shapes are drawn in chunks of ``kernel_tiling.CHUNK_SHAPES``, in order, each
+    through the tiled kernel over its own tile index (the plain one when an index would not
+    pay: big shapes); with more than one chunk the image stays on the device between them
+    (``write`` before, ``read`` after), unless it is ``resident`` already. Every pixel meets
+    the same shapes in the same order as the plain kernel's single call: the same result.
+    """
+    n = len(coords)
+    suffix = "_res" if resident else ""
+    if n < kernel_tiling.MIN_SHAPES:
+        getattr(kmgr, shape + suffix)(image, coords, *arrays, global_size=global_size)
+        return
+    parts = list(kernel_tiling.chunks(n))
+    on_device = resident or len(parts) > 1
+    if on_device and not resident:
+        write(image)
+    extent = max(image.shape[0], image.shape[1])
+    boxes = kernel_tiling.shape_boxes(coords, shape, widths=widths, aa_widths=aa_widths)
+    for part in parts:
+        chunk = [np.ascontiguousarray(x[part]) for x in (coords, *arrays)]
+        index = kernel_tiling.tile_index(boxes[part], extent)
+        if index is not None and len(index[1]) == 0:
+            continue   # every shape of the chunk is off the image: nothing to draw
+        kernel = shape if index is None else shape + "_tiled"
+        if on_device:
+            kernel += "_res"
+        extra = () if index is None else index
+        getattr(kmgr, kernel)(image, *chunk, *extra, global_size=global_size)
+    if on_device and not resident:
+        read(image)
 
 
 class AbstractGraphicsSetup:
@@ -114,14 +153,9 @@ class AbstractGraphics(BoundKernels):
         colors = self.coerce_colors(coords, **kwargs)
         widths = self.coerce_widths(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.lines(
-            image,
-            coords,
-            widths,
-            aa_widths,
-            colors,
-            global_size=image.size // self.CHANNELS,
-        )
+        draw_tiled(self.kmgr, "lines", image, coords, (widths, aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, widths=widths,
+                   aa_widths=aa_widths, write=self.write, read=self.read)
 
     def rects(self, image, coords, **kwargs):
         if not coords:
@@ -152,9 +186,9 @@ class AbstractGraphics(BoundKernels):
         coords = to_kernel_order(coords, "triangles", self.kmgr)
         colors = self.coerce_colors(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.triangles(
-            image, coords, aa_widths, colors, global_size=image.size // self.CHANNELS
-        )
+        draw_tiled(self.kmgr, "triangles", image, coords, (aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, write=self.write,
+                   read=self.read)
 
     def mesh_triangles(self, image, coords, **kwargs):
         """Triangles of a mesh (a triangulated polygon). A pixel on an edge shared by
@@ -166,9 +200,9 @@ class AbstractGraphics(BoundKernels):
         coords = to_kernel_order(coords, "mesh_triangles", self.kmgr)
         colors = self.coerce_colors(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.mesh_triangles(
-            image, coords, aa_widths, colors, global_size=image.size // self.CHANNELS
-        )
+        draw_tiled(self.kmgr, "mesh_triangles", image, coords, (aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, write=self.write,
+                   read=self.read)
 
     def ellipses(self, image, coords, **kwargs):
         if not coords:
@@ -446,9 +480,9 @@ class AbstractKernelDraw:
     def lines(self, coords, **kwargs):
         coords, colors, widths, aa_widths = self.prepare_args(coords, 4, **kwargs)
         coords = to_kernel_order(coords, "lines", self.graphics.kmgr)
-        self.graphics.kmgr.lines_res(
-            self.a, coords, widths, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "lines", self.a, coords, (widths, aa_widths, colors),
+                   global_size=self.global_size, resident=True, widths=widths,
+                   aa_widths=aa_widths)
 
     def rects(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 4, **kwargs)
@@ -467,16 +501,14 @@ class AbstractKernelDraw:
     def triangles(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 6, **kwargs)
         coords = to_kernel_order(coords, "triangles", self.graphics.kmgr)
-        self.graphics.kmgr.triangles_res(
-            self.a, coords, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "triangles", self.a, coords, (aa_widths, colors),
+                   global_size=self.global_size, resident=True)
 
     def mesh_triangles(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 6, **kwargs)
         coords = to_kernel_order(coords, "mesh_triangles", self.graphics.kmgr)
-        self.graphics.kmgr.mesh_triangles_res(
-            self.a, coords, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "mesh_triangles", self.a, coords, (aa_widths, colors),
+                   global_size=self.global_size, resident=True)
 
     def ellipses(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 4, **kwargs)

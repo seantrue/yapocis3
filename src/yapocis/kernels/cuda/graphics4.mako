@@ -1,3 +1,4 @@
+<%! from yapocis.lib import kernel_tiling %>
 <%include file="constants.mako"/>
 #define DXDY2
 <%include file="helpers.mako"/>
@@ -18,6 +19,7 @@ __device__ __forceinline__ float4 blend_over(float4 dst, float4 src, float e) {
                      e + dst.w * (1.0f - e));
 }
 
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel void lines(int width, int height, READWRITE float4 *a, int nelements,
                     READONLY float2 *coords, READONLY float *rdist,
                     READONLY float *aa_widths, READONLY float4 *colors) {
@@ -64,6 +66,7 @@ extern "C" __kernel void lines(int width, int height, READWRITE float4 *a, int n
   }
   a[i] = color;
 }
+</%block>
 
 extern "C" __kernel void rects(int width, int height, READWRITE float4 *a, int nelements,
                     READONLY float4 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
@@ -177,6 +180,7 @@ __device__ static inline float dist_to_segment(float2 p, float2 a, float2 b) {
   return length(pa - h * ba);
 }
 
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel void triangles(int width, int height, READWRITE float4 *a, int nelements,
                         READONLY float2 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
   size_t i = get_global_id(0);
@@ -222,11 +226,13 @@ extern "C" __kernel void triangles(int width, int height, READWRITE float4 *a, i
   }
   a[i] = pixel;
 }
+</%block>
 
 // mesh_triangles: triangles with a top-left fill rule, for meshes (a triangulated
 // polygon). A pixel exactly on an edge shared by two triangles belongs to only one
 // of them, so translucent fills are not blended twice along the seams. Unlike
 // triangles, pixels on a triangle's non-owning edges are not drawn.
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel void mesh_triangles(int width, int height, READWRITE float4 *a, int nelements,
                         READONLY float2 *coords, READONLY float *aa_widths, READONLY float4 *colors) {
   size_t i = get_global_id(0);
@@ -264,6 +270,7 @@ extern "C" __kernel void mesh_triangles(int width, int height, READWRITE float4 
   }
   a[i] = pixel;
 }
+</%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
 extern "C" __kernel void ellipses(int width, int height, READWRITE float4 *a, int nelements,

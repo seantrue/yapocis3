@@ -486,3 +486,18 @@ def composite(
             for col in range(col0, col1):
                 _blend_rgba(a, col, row, block[row - y, col - x])
     return a
+
+
+# The tiled kernels (yapocis.lib.kernel_tiling) give a pixel only the shapes that can reach
+# its tile. These kernels draw each shape over its own box already, so the index changes
+# nothing here: the tiled kernels are the plain ones.
+def lines_tiled(width, height, a, nelements, coords, rdist, aa_widths, colors, tiles, items):
+    return lines(width, height, a, nelements, coords, rdist, aa_widths, colors)
+
+
+def triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return triangles(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def mesh_triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return mesh_triangles(width, height, a, nelements, coords, aa_widths, colors)
