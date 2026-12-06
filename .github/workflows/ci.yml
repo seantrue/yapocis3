@@ -14,11 +14,10 @@ on:
 env:
   # The yapocis-rs commit the yapocis_rs wheel is built from. Move it to a
   # merged yapocis-rs commit, never a branch.
-  # TEMPORARILY a branch commit: yapocis-rs feat/graphics-tiles (8341e73), the CPU port of the
-  # tiled shape kernels this repository's interfaces now declare, on top of its main at #38's
-  # merge (float2/float4, #31, #32, #29, #25). That branch merges after this one (its bundle's
-  # SOURCE names this merge); then this pin moves to its merge commit.
-  YAPOCIS_RS_REF: 8341e730451b834231f1239f2395cb1bdaa62705
+  # yapocis-rs #39's merge: the CPU port of the tiled shape kernels (#124). It holds #38
+  # (float2/float4 parameters, B24), #31 (the CPU port of the colorspace kernels), #32 (the CPU
+  # port's DFT reduces its angle in integers), #29 (the graphics fix) and #25 (the hash facade).
+  YAPOCIS_RS_REF: 09a3fd3d06d0f480eace0bb8f6ddc62b3e061a79
   PYTHON_VERSION: "3.13"
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_RELEASE_DEBUG: "0"
