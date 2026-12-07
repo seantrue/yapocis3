@@ -1,19 +1,24 @@
 #  Copyright Sean D. True and Swapwizard LLC (c) 2011-2026.
 """Screen tiles for the shape kernels: each pixel tests only the shapes that can reach it.
 
-The shape kernels (``lines``, ``triangles``, ``mesh_triangles``) run one work item per pixel,
-and each loops over every shape, skipping those whose bounding box the pixel is outside. With
-many small shapes (a pointillist painting's 400,000 triangles) nearly all of that loop is
-skipped work. A tiled kernel gets, with the same shape arrays, an index of which shapes can
-reach each square tile of pixels, in drawing order; a pixel loops over its tile's list.
+The shape kernels (``lines``, ``rects``, ``circles``, ``triangles``, ``mesh_triangles``,
+``ellipses``) run one work item per pixel, and each loops over every shape. With many small
+shapes (a pointillist painting's 400,000 triangles) nearly all of that loop is wasted work.
+A tiled kernel gets, with the same shape arrays, an index of which shapes can reach each square
+tile of pixels, in drawing order; a pixel loops over its tile's list.
 
-**The same pixels, bit for bit.** A tile's list holds every shape whose box, widened by more
-than the kernel's own reach, touches the tile, in the order they were given; the kernel still
-runs its own box test. So every pixel meets the shapes that draw it, in the same order, and
+**The same pixels, bit for bit.** A tile's list holds every shape whose box, wider than the
+pixels the kernel can change with it, touches the tile, in the order they were given. So every pixel meets the shapes that draw it, in the same order, and
 computes the same arithmetic: the tiled kernel is the plain kernel's source text with only its
 loop header changed (``tiled_ocl``, ``tiled_metal``, ``tiled_cuda`` derive it, as Mako block
-filters in the backends' ``graphics.mako`` and ``graphics4.mako``). A shape with a non-finite
-coordinate or reach fails every box test in the kernel, so it goes in every tile.
+filters in the backends' ``graphics.mako`` and ``graphics4.mako``). A shape that could change
+pixels beyond any box (non-finite values, see ``shape_boxes``) goes in every tile.
+
+One exception, for antialiased circles and ellipses only: the plain kernels blend every pixel
+of the image with such a shape, by a weight of exactly 0 outside its edge, which leaves a
+finite pixel as it was but turns a pixel of -0.0 into +0.0 and an infinite one into NaN. The
+tiled kernels skip that blend beyond the shape's box, so pixels holding -0.0 or ±inf before
+the draw can differ there (-0.0 for +0.0, inf for NaN). Every finite pixel is the same.
 
 Index layout (two int32 arrays):
 
@@ -41,28 +46,63 @@ CHUNK_SHAPES = 16384
 # --- the index -------------------------------------------------------------------------------
 
 
-def shape_boxes(coords: np.ndarray, shape: str, widths=None, aa_widths=None) -> np.ndarray:
+def shape_boxes(coords: np.ndarray, shape: str, widths=None, aa_widths=None,
+                colors=None) -> np.ndarray:
     """Each shape's box in the kernel's coordinates, ``(n, 4)`` float64: lo0, hi0, lo1, hi1.
 
     ``coords`` are in kernel order (first component against the kernel's ``point.x``). The box
-    is the kernel's skip box (``triangles``, ``mesh_triangles``: corners' box widened by 1;
-    ``lines``: by half the width + 0.5, the antialiased edge and 1) widened by one more pixel,
-    for float32 rounding in the kernel.
+    holds every pixel the kernel can change, widened by one more pixel (and a relative margin
+    for circles and ellipses) for float32 rounding in the kernel:
+
+    - ``triangles``, ``mesh_triangles``: the kernel's skip box, the corners' box widened by 1;
+    - ``lines``: by half the width + 0.5, the antialiased edge and 1;
+    - ``rects``: the rectangle (the kernel changes only pixels inside it);
+    - ``circles``: the centre ± |radius| + the antialiased edge;
+    - ``ellipses``: the centre ± |axis| (+ twice the antialiased edge, which reaches
+      ``axis * aa / mean axis`` beyond it).
+
+    A NaN box puts the shape in every tile. That is the case for any non-finite value, and,
+    since an antialiased circle or ellipse blends every pixel of the image (by a weight of
+    exactly 0 outside its edge), for such a shape with a non-finite colour (which makes that
+    blend NaN) and for an antialiased ellipse whose axes are not both positive (whose edge
+    weight is then not 0 far away).
     """
     c = np.asarray(coords, dtype=np.float64)
-    first, second = c[:, 0::2], c[:, 1::2]
-    if shape in ("triangles", "mesh_triangles"):
-        reach = np.full(len(c), 1.0)
-    elif shape == "lines":
-        half = np.asarray(widths, np.float64) * 0.5 + 0.5
-        reach = half + np.maximum(np.asarray(aa_widths, np.float64), 0.0) + 1.0
+    n = len(c)
+    aa = np.zeros(n) if aa_widths is None else np.asarray(aa_widths, np.float64).reshape(n)
+    aa_on = np.where(np.isnan(aa), np.nan, np.maximum(aa, 0.0))
+    if shape in ("triangles", "mesh_triangles", "lines", "rects"):
+        first, second = c[:, 0::2], c[:, 1::2]
+        if shape == "lines":
+            reach = np.asarray(widths, np.float64) * 0.5 + 0.5 + aa_on + 1.0
+        elif shape == "rects":
+            reach = np.zeros(n)
+        else:
+            reach = np.full(n, 1.0)
+        reach = (reach + 1.0)[:, None]
+        reach0 = reach1 = reach
+    elif shape in ("circles", "ellipses"):
+        first, second = c[:, 0:1], c[:, 1:2]
+        if shape == "circles":
+            r0 = r1 = np.abs(c[:, 2])
+            edge = aa_on
+        else:
+            r0, r1 = np.abs(c[:, 2]), np.abs(c[:, 3])
+            edge = 2.0 * aa_on
+            bad = (aa > 0) & ~((c[:, 2] > 0) & (c[:, 3] > 0))
+            edge = np.where(bad, np.nan, edge)
+        if colors is not None:
+            col = np.asarray(colors, np.float64).reshape(n, -1)
+            edge = np.where((aa > 0) & ~np.isfinite(col).all(1), np.nan, edge)
+        margin = 2.0 + 1e-5 * (np.abs(first[:, 0]) + np.abs(second[:, 0]) + r0 + r1)
+        reach0 = (r0 + edge + margin)[:, None]
+        reach1 = (r1 + edge + margin)[:, None]
     else:
         raise ValueError(f"no tiling for {shape}")
-    reach = reach + 1.0
     with np.errstate(invalid="ignore"):
         return np.column_stack(
-            [first.min(1) - reach, first.max(1) + reach,
-             second.min(1) - reach, second.max(1) + reach])
+            [first.min(1) - reach0[:, 0], first.max(1) + reach0[:, 0],
+             second.min(1) - reach1[:, 0], second.max(1) + reach1[:, 0]])
 
 
 def tile_index(boxes: np.ndarray, extent: int, tile_size: int = TILE_SIZE,

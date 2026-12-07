@@ -71,6 +71,7 @@ kernel void lines(constant int &width [[ buffer(0) ]],
 }
 </%block>
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void rects(constant int &width [[ buffer(0) ]],
                   constant int &height [[ buffer(1) ]],
                   device float4 *a [[ buffer(2) ]],
@@ -119,7 +120,9 @@ kernel void rects(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+</%block>
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void circles(constant int &width [[ buffer(0) ]],
                     constant int &height [[ buffer(1) ]],
                     device float4 *a [[ buffer(2) ]],
@@ -164,6 +167,7 @@ kernel void circles(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+</%block>
 
 #define signex(p1, p2, p3) ((p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y))
 
@@ -321,6 +325,7 @@ kernel void mesh_triangles(constant int &width [[ buffer(0) ]],
 </%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
+<%block filter="kernel_tiling.tiled_metal">
 kernel void ellipses(constant int &width [[ buffer(0) ]],
                      constant int &height [[ buffer(1) ]],
                      device float4 *a [[ buffer(2) ]],
@@ -368,6 +373,7 @@ kernel void ellipses(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+</%block>
 
 kernel void composite(constant int &width [[ buffer(0) ]],
                       constant int &height [[ buffer(1) ]],
@@ -406,3 +412,67 @@ kernel void composite(constant int &width [[ buffer(0) ]],
   }
   a[i] = pixel;
 }
+
+// stamps: coverage masks from an atlas (cells x side x side, row-major, 0..1), each turned,
+// scaled and placed at a sub-pixel centre, sampled bilinearly, painted in its colour (opacity
+// in w). coords: 7 floats a stamp (p0, p1, a00, a01, a10, a11, cell).
+<%block filter="kernel_tiling.tiled_metal">
+kernel void stamps(constant int &width [[ buffer(0) ]],
+                   constant int &height [[ buffer(1) ]],
+                   device float4 *a [[ buffer(2) ]],
+                   constant int &nelements [[ buffer(3) ]],
+                   const device float *coords [[ buffer(4) ]],
+                   const device float *atlas [[ buffer(5) ]],
+                   constant int &cells [[ buffer(6) ]],
+                   constant int &side [[ buffer(7) ]],
+                   const device float4 *colors [[ buffer(8) ]],
+                   uint i [[ thread_position_in_grid ]]) {
+  float4 pixel = a[i];
+  int x = X(i);
+  int y = Y(i);
+  // Atlas texel coordinates of a pixel: u = a00 * d0 + a01 * d1 + half_side (column),
+  // v = a10 * d0 + a11 * d1 + half_side (row), d the pixel minus the stamp's centre, in the
+  // kernel's axes (yapocis.lib.stamps.stamp_transforms computes the coefficients).
+  float side_f = (float)side;
+  float half_side = (side_f - 1.0f) * 0.5f;
+  for (int ielement = 0; ielement < nelements; ielement++) {
+    float p0 = *coords++;
+    float p1 = *coords++;
+    float a00 = *coords++;
+    float a01 = *coords++;
+    float a10 = *coords++;
+    float a11 = *coords++;
+    float cell = *coords++;
+    float4 rgba = *colors++;
+    float d0 = (float)x - p0;
+    float d1 = (float)y - p1;
+    float u = a00 * d0 + a01 * d1 + half_side;
+    float v = a10 * d0 + a11 * d1 + half_side;
+    // beyond the cell and its one-texel ramp to 0, or not a number: the pixel is unchanged
+    if (!(u > -1.0f && u < side_f && v > -1.0f && v < side_f)) continue;
+    if (!(cell >= 0.0f && cell < (float)cells)) continue;
+    int base = (int)cell * side * side;
+    float u0 = floor(u);
+    float v0 = floor(v);
+    float fu = u - u0;
+    float fv = v - v0;
+    int iu = (int)u0;
+    int iv = (int)v0;
+    // bilinear, texels outside the cell 0
+    float t00 = (iv >= 0 && iu >= 0) ? atlas[base + iv * side + iu] : 0.0f;
+    float t01 = (iv >= 0 && iu + 1 < side) ? atlas[base + iv * side + iu + 1] : 0.0f;
+    float t10 = (iv + 1 < side && iu >= 0) ? atlas[base + (iv + 1) * side + iu] : 0.0f;
+    float t11 = (iv + 1 < side && iu + 1 < side) ? atlas[base + (iv + 1) * side + iu + 1] : 0.0f;
+    float top = t00 * (1.0f - fu) + t01 * fu;
+    float bottom = t10 * (1.0f - fu) + t11 * fu;
+    float coverage = top * (1.0f - fv) + bottom * fv;
+    // Porter-Duff "over" with the stamp's colour at coverage x its opacity
+    float alpha = coverage * rgba.w;
+    pixel.x = rgba.x * alpha + pixel.x * (1.0f - alpha);
+    pixel.y = rgba.y * alpha + pixel.y * (1.0f - alpha);
+    pixel.z = rgba.z * alpha + pixel.z * (1.0f - alpha);
+    pixel.w = alpha + pixel.w * (1.0f - alpha);
+  }
+  a[i] = pixel;
+}
+</%block>

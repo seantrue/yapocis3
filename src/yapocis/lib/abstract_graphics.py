@@ -33,11 +33,20 @@ def to_kernel_order(coords: np.ndarray, shape: str, kmgr) -> np.ndarray:
     return np.ascontiguousarray(coords[:, KERNEL_ORDER[shape]])
 
 
+class Whole:
+    """A kernel argument ``draw_tiled`` passes whole to every chunk (the stamps' atlas), where
+    the others hold one entry a shape and are sliced with the chunk."""
+
+    def __init__(self, value) -> None:
+        self.value = value
+
+
 def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=False,
-               widths=None, aa_widths=None, write=None, read=None) -> None:
-    """Draw ``shape`` (lines, triangles, mesh_triangles) over ``image`` with ``kmgr``:
-    ``coords`` in kernel order, then the per-shape ``arrays`` in the kernel's order (lines:
-    widths, aa_widths, colors; triangles: aa_widths, colors).
+               widths=None, aa_widths=None, colors=None, write=None, read=None,
+               boxes=None) -> None:
+    """Draw ``shape`` (lines, rects, circles, triangles, mesh_triangles, ellipses) over
+    ``image`` with ``kmgr``: ``coords`` in kernel order, then the per-shape ``arrays`` in the
+    kernel's order (lines: widths, aa_widths, colors; the others: aa_widths, colors).
 
     Fewer than ``kernel_tiling.MIN_SHAPES`` shapes go to the plain kernel in one call.
     Otherwise the shapes are drawn in chunks of ``kernel_tiling.CHUNK_SHAPES``, in order, each
@@ -45,20 +54,28 @@ def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=Fals
     pay: big shapes); with more than one chunk the image stays on the device between them
     (``write`` before, ``read`` after), unless it is ``resident`` already. Every pixel meets
     the same shapes in the same order as the plain kernel's single call: the same result.
+
+    ``boxes``: the shapes' boxes, when ``kernel_tiling.shape_boxes`` doesn't know the shape
+    (stamps). An argument wrapped in ``Whole`` goes to every call unsliced.
     """
     n = len(coords)
+    arg = lambda x, part=None: (x.value if isinstance(x, Whole)  # noqa: E731
+                                else x if part is None else np.ascontiguousarray(x[part]))
     suffix = "_res" if resident else ""
     if n < kernel_tiling.MIN_SHAPES:
-        getattr(kmgr, shape + suffix)(image, coords, *arrays, global_size=global_size)
+        getattr(kmgr, shape + suffix)(image, coords, *(arg(x) for x in arrays),
+                                      global_size=global_size)
         return
     parts = list(kernel_tiling.chunks(n))
     on_device = resident or len(parts) > 1
     if on_device and not resident:
         write(image)
     extent = max(image.shape[0], image.shape[1])
-    boxes = kernel_tiling.shape_boxes(coords, shape, widths=widths, aa_widths=aa_widths)
+    if boxes is None:
+        boxes = kernel_tiling.shape_boxes(coords, shape, widths=widths, aa_widths=aa_widths,
+                                           colors=colors)
     for part in parts:
-        chunk = [np.ascontiguousarray(x[part]) for x in (coords, *arrays)]
+        chunk = [arg(x, part) for x in (coords, *arrays)]
         index = kernel_tiling.tile_index(boxes[part], extent)
         if index is not None and len(index[1]) == 0:
             continue   # every shape of the chunk is off the image: nothing to draw
@@ -164,9 +181,9 @@ class AbstractGraphics(BoundKernels):
         coords = to_kernel_order(coords, "rects", self.kmgr)
         colors = self.coerce_colors(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.rects(
-            image, coords, aa_widths, colors, global_size=image.size // self.CHANNELS
-        )
+        draw_tiled(self.kmgr, "rects", image, coords, (aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, aa_widths=aa_widths,
+                   colors=colors, write=self.write, read=self.read)
 
     def circles(self, image, coords, **kwargs):
         if not coords:
@@ -175,9 +192,9 @@ class AbstractGraphics(BoundKernels):
         coords = to_kernel_order(coords, "circles", self.kmgr)
         colors = self.coerce_colors(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.circles(
-            image, coords, aa_widths, colors, global_size=image.size // self.CHANNELS
-        )
+        draw_tiled(self.kmgr, "circles", image, coords, (aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, aa_widths=aa_widths,
+                   colors=colors, write=self.write, read=self.read)
 
     def triangles(self, image, coords, **kwargs):
         if not coords:
@@ -211,9 +228,9 @@ class AbstractGraphics(BoundKernels):
         coords = to_kernel_order(coords, "ellipses", self.kmgr)
         colors = self.coerce_colors(coords, **kwargs)
         aa_widths = self.coerce_aa_widths(coords, **kwargs)
-        self.kmgr.ellipses(
-            image, coords, aa_widths, colors, global_size=image.size // self.CHANNELS
-        )
+        draw_tiled(self.kmgr, "ellipses", image, coords, (aa_widths, colors),
+                   global_size=image.size // self.CHANNELS, aa_widths=aa_widths,
+                   colors=colors, write=self.write, read=self.read)
 
     def composite(self, image, locations, blocks, **kwargs):
         """
@@ -487,16 +504,16 @@ class AbstractKernelDraw:
     def rects(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 4, **kwargs)
         coords = to_kernel_order(coords, "rects", self.graphics.kmgr)
-        self.graphics.kmgr.rects_res(
-            self.a, coords, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "rects", self.a, coords, (aa_widths, colors),
+                   global_size=self.global_size, resident=True, aa_widths=aa_widths,
+                   colors=colors)
 
     def circles(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 3, **kwargs)
         coords = to_kernel_order(coords, "circles", self.graphics.kmgr)
-        self.graphics.kmgr.circles_res(
-            self.a, coords, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "circles", self.a, coords, (aa_widths, colors),
+                   global_size=self.global_size, resident=True, aa_widths=aa_widths,
+                   colors=colors)
 
     def triangles(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 6, **kwargs)
@@ -513,9 +530,9 @@ class AbstractKernelDraw:
     def ellipses(self, coords, **kwargs):
         coords, colors, _, aa_widths = self.prepare_args(coords, 4, **kwargs)
         coords = to_kernel_order(coords, "ellipses", self.graphics.kmgr)
-        self.graphics.kmgr.ellipses_res(
-            self.a, coords, aa_widths, colors, global_size=self.global_size
-        )
+        draw_tiled(self.graphics.kmgr, "ellipses", self.a, coords, (aa_widths, colors),
+                   global_size=self.global_size, resident=True, aa_widths=aa_widths,
+                   colors=colors)
 
     def composite(self, locations, blocks, **kwargs):
         coords, buffer, pixel_indexes = self.graphics.setup_composite(

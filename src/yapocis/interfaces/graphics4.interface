@@ -24,4 +24,14 @@ interface graphics4 {
     extension res as triangles_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
     kernel mesh_triangles_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
     extension res as mesh_triangles_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel rects_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res as rects_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel circles_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res as circles_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel ellipses_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    extension res as ellipses_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float aa_width, in float rcolor, in int tiles, in int items);
+    kernel stamps(width_of a, height_of a, inout float a, width_of lines, in float lines, in float atlas, width_of atlas, height_of atlas, in float rcolor);
+    extension res as stamps(width_of a, height_of a, resident float a, width_of lines, in float lines, in float atlas, width_of atlas, height_of atlas, in float rcolor);
+    kernel stamps_tiled(width_of a, height_of a, inout float a, width_of lines, in float lines, in float atlas, width_of atlas, height_of atlas, in float rcolor, in int tiles, in int items);
+    extension res as stamps_tiled(width_of a, height_of a, resident float a, width_of lines, in float lines, in float atlas, width_of atlas, height_of atlas, in float rcolor, in int tiles, in int items);
 };

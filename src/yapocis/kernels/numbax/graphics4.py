@@ -501,3 +501,84 @@ def triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tile
 
 def mesh_triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
     return mesh_triangles(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def rects_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return rects(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def circles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return circles(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def ellipses_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return ellipses(width, height, a, nelements, coords, aa_widths, colors)
+
+
+@njit(cache=True)
+def _stamps(a, nelements, coords, atlas, cells, side, colors):
+    # the GPU kernels' arithmetic in float32, per stamp over its box (yapocis.lib.stamps)
+    side_f = np.float32(side)
+    half_side = (side_f - np.float32(1.0)) * np.float32(0.5)
+    one = np.float32(1.0)
+    rows, cols = a.shape[0], a.shape[1]
+    for k in range(nelements):
+        p0 = coords[k, 0]
+        p1 = coords[k, 1]
+        a00 = coords[k, 2]
+        a01 = coords[k, 3]
+        a10 = coords[k, 4]
+        a11 = coords[k, 5]
+        cell = coords[k, 6]
+        if not (cell >= 0.0 and cell < cells):
+            continue
+        scale = np.sqrt(np.float64(a00) * a00 + np.float64(a01) * a01)
+        if not (scale > 0.0) or not np.isfinite(p0) or not np.isfinite(p1):
+            continue
+        reach = (side + 1.0) / (2.0 * scale) * 1.4142135623730951 + 2.0
+        lo0 = max(0, int(np.floor(p0 - reach)))
+        hi0 = min(rows - 1, int(np.ceil(p0 + reach)))
+        lo1 = max(0, int(np.floor(p1 - reach)))
+        hi1 = min(cols - 1, int(np.ceil(p1 + reach)))
+        c = int(cell)
+        rgba = colors[k]
+        for x in range(lo0, hi0 + 1):
+            d0 = np.float32(x) - p0
+            for y in range(lo1, hi1 + 1):
+                d1 = np.float32(y) - p1
+                u = a00 * d0 + a01 * d1 + half_side
+                v = a10 * d0 + a11 * d1 + half_side
+                if not (u > -1.0 and u < side_f and v > -1.0 and v < side_f):
+                    continue
+                u0 = np.floor(u)
+                v0 = np.floor(v)
+                fu = u - u0
+                fv = v - v0
+                iu = int(u0)
+                iv = int(v0)
+                t00 = atlas[c, iv, iu] if (iv >= 0 and iu >= 0) else np.float32(0.0)
+                t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < side) else np.float32(0.0)
+                t10 = atlas[c, iv + 1, iu] if (iv + 1 < side and iu >= 0) else np.float32(0.0)
+                t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < side and iu + 1 < side)
+                       else np.float32(0.0))
+                top = t00 * (one - fu) + t01 * fu
+                bottom = t10 * (one - fu) + t11 * fu
+                alpha = (top * (one - fv) + bottom * fv) * rgba[3]
+                for ch in range(3):
+                    a[x, y, ch] = rgba[ch] * alpha + a[x, y, ch] * (one - alpha)
+                a[x, y, 3] = alpha + a[x, y, 3] * (one - alpha)
+
+
+def stamps(width, height, a, nelements, coords, atlas, cells, side, colors):
+    """numbax stamps: coords in (row, column) kernel order (yapocis.lib.stamps). numbax
+    draws per stamp, over its box, as the GPU kernels' arithmetic in float32 (without their
+    exact operation order guaranteed, so its pixels are its own)."""
+    img = a.reshape(a.shape[0], a.shape[1], 4) if a.ndim == 3 else a
+    _stamps(img, int(nelements), np.asarray(coords, np.float32).reshape(-1, 7),
+            np.asarray(atlas, np.float32).reshape(int(cells), int(side), int(side)),
+            int(cells), int(side), np.asarray(colors, np.float32).reshape(-1, 4))
+    return a
+
+
+def stamps_tiled(width, height, a, nelements, coords, atlas, cells, side, colors, tiles, items):
+    return stamps(width, height, a, nelements, coords, atlas, cells, side, colors)

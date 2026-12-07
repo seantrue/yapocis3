@@ -74,6 +74,7 @@ void lines(int width, int height,  READWRITE float *a, int nelements, READONLY f
 }
 </%block>
 
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel
 void rects(int width, int height,  READWRITE float *a, int nlines, READONLY float4 *coords, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -116,7 +117,9 @@ void rects(int width, int height,  READWRITE float *a, int nlines, READONLY floa
     }
     a[i] = color;
 }
+</%block>
 
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel
 void circles(int width, int height,  READWRITE float *a, int nlines, READONLY float *coords, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -152,6 +155,7 @@ void circles(int width, int height,  READWRITE float *a, int nlines, READONLY fl
     }
     a[i] = color;
 }
+</%block>
 
 #define signex(p1,p2,p3) ((p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y))
 
@@ -297,6 +301,7 @@ void mesh_triangles(int width, int height,  READWRITE float *a, int nlines, READ
 </%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
+<%block filter="kernel_tiling.tiled_cuda">
 extern "C" __kernel
 void ellipses(int width, int height,  READWRITE float *a, int nlines, READONLY float2 *coords, READONLY float *aa_widths, READONLY float2 *colors)
 {
@@ -335,6 +340,7 @@ void ellipses(int width, int height,  READWRITE float *a, int nlines, READONLY f
     }
     a[i] = color;
 }
+</%block>
 
 
 //#define DEBUG
