@@ -62,6 +62,7 @@ kernel void lines(constant int &width [[ buffer(0) ]],
 }
 </%block>
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void rects(constant int &width [[ buffer(0) ]],
                   constant int &height [[ buffer(1) ]],
                   device float *a [[ buffer(2) ]],
@@ -108,7 +109,9 @@ kernel void rects(constant int &width [[ buffer(0) ]],
     }
     a[i] = color;
 }
+</%block>
 
+<%block filter="kernel_tiling.tiled_metal">
 kernel void circles(constant int &width [[ buffer(0) ]],
                     constant int &height [[ buffer(1) ]],
                     device float *a [[ buffer(2) ]],
@@ -148,6 +151,7 @@ kernel void circles(constant int &width [[ buffer(0) ]],
     }
     a[i] = color;
 }
+</%block>
 
 #define signex(p1,p2,p3) ((p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y))
 
@@ -301,6 +305,7 @@ kernel void mesh_triangles(constant int &width [[ buffer(0) ]],
 </%block>
 
 // (x-h)^2/a^2 + (y-k)^2/b^2 <= 1
+<%block filter="kernel_tiling.tiled_metal">
 kernel void ellipses(constant int &width [[ buffer(0) ]],
                      constant int &height [[ buffer(1) ]],
                      device float *a [[ buffer(2) ]],
@@ -343,6 +348,7 @@ kernel void ellipses(constant int &width [[ buffer(0) ]],
     }
     a[i] = color;
 }
+</%block>
 
 kernel void composite(constant int &width [[ buffer(0) ]],
                       constant int &height [[ buffer(1) ]],

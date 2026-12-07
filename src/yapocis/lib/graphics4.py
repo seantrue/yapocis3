@@ -6,9 +6,13 @@ Low level wrappers around the OpenCL graphics kernels.
 
 import numpy as np
 
+from yapocis.lib import stamps as stamps_lib
 from yapocis.lib.abstract_graphics import (
+    XY_SHAPE_BACKENDS,
     AbstractGraphics,
     AbstractGraphicsSetup,
+    Whole,
+    draw_tiled,
     to_list,
     to_vector,
 )
@@ -226,3 +230,25 @@ class GraphicsSetup4(AbstractGraphicsSetup):
 class Graphics4(AbstractGraphics, GraphicsSetup4):
     INTERFACE = "graphics4"
     CHANNELS = 4
+
+    def stamps(self, image, stamps, atlas, **kwargs):
+        """Stamp coverage masks from ``atlas`` (cells, side, side) onto the RGBA ``image``:
+        ``stamps`` rows (x, y, dx, dy, size, cell), each turned to (dx, dy), scaled so the
+        cell's side spans ``size`` pixels, centred at (x, y) to the sub-pixel, sampled
+        bilinearly, and painted in its colour (``color`` or ``colors``, opacity in the fourth
+        channel) at its coverage, "over" (``yapocis.lib.stamps``). In order, tiled like the
+        other shapes."""
+        st = stamps_lib.as_stamps(stamps)
+        if len(st) == 0:
+            return
+        atlas = np.ascontiguousarray(atlas, np.float32)
+        if atlas.ndim != 3 or atlas.shape[1] != atlas.shape[2] or atlas.shape[0] == 0:
+            raise ValueError(f"stamps: the atlas is (cells, side, side), not {atlas.shape}")
+        side = atlas.shape[1]
+        xy = getattr(self.kmgr, "_backend_name", None) in XY_SHAPE_BACKENDS
+        coords = stamps_lib.stamp_transforms(st, side, xy)
+        colors = self.coerce_colors(coords, **kwargs)
+        draw_tiled(self.kmgr, "stamps", image, coords, (Whole(atlas), colors),
+                   global_size=image.size // self.CHANNELS,
+                   boxes=stamps_lib.stamp_boxes(st, side, xy), write=self.write,
+                   read=self.read)

@@ -64,6 +64,14 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-07 — Round shapes over screen tiles, and the stamps kernel (Claude Opus 5.5)
+
+**Asked:** the maintainer's pointillism work in Virtual Impressionist (round 2 of its `docs/DECISIONS.md`): dots drawn as brush-dab stamps, "OK. Time to integrate." carried it down through yapocis to the Rust renderer and PlumImpress.
+
+**What Claude did.** Rects, circles and ellipses now draw over the screen-tile index as lines and triangles do since #124 (`*_tiled` kernels and `_res` aliases in `graphics.interface`, every backend, ~40 LOC; `kernel_tiling` and `abstract_graphics` route them, ~110 LOC changed). New in `graphics4`: a `stamps` kernel (and `stamps_tiled`), which places cells of a grey atlas, turned and scaled, at sub-pixel centres, sampled bilinearly, coloured RGBA (OpenCL, Metal, CUDA and Numba, ~280 LOC), with `yapocis.lib.stamps` (~86 LOC) packing the rows and the atlas. Tests: `tests/lib/graphics/test_stamps.py` (140 lines) and the tiled shapes test extended to the round shapes; 93 pass on Metal.
+
+**Division of labor:** the maintainer decided the look and the node design; Claude wrote the kernels, wrappers and tests.
+
 ### 2026-12-06 — Shapes drawn over screen tiles, in chunks (Claude Opus 5.5)
 
 **What the maintainer asked for.** A Pointillism render in Virtual-Impressionist spent 41 s of 49 s in Draw Shapes' `mesh_triangles`: 394,448 triangles, and every pixel's work item looped over all of them. #112's box skip was already merged and only made each test cheaper. The maintainer: "do the tiling in yapocis3 and yapocis-rs", and then, correcting the plan, "draw shapes should run in batches, not in single call per shape … Run in chunks, not the whole list at once."

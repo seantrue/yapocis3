@@ -523,3 +523,15 @@ def triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tile
 
 def mesh_triangles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
     return mesh_triangles(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def rects_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return rects(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def circles_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return circles(width, height, a, nelements, coords, aa_widths, colors)
+
+
+def ellipses_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles, items):
+    return ellipses(width, height, a, nelements, coords, aa_widths, colors)
