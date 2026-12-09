@@ -444,3 +444,78 @@ __kernel void stamps(int width, int height, READWRITE float4 *a, int nelements,
   barrier(CLK_GLOBAL_MEM_FENCE);
 }
 </%block>
+
+// strips: atlas cells bent along paths (yapocis.lib.strips). Each stroke is a run of quads
+// (24 floats each in quads); a pixel's texel coordinates come from the quad's first
+// triangle's affine map, or past its diagonal the second's; the stroke's coverage is the
+// largest of its quads' bilinear samples, laid "over" at its colour and opacity (w).
+// coords: 3 floats a stroke (first quad, quads, cell).
+<%block filter="kernel_tiling.tiled_ocl">
+__kernel void strips(int width, int height, READWRITE float4 *a, int nelements,
+                     READONLY float *coords, READONLY float *quads, READONLY float *atlas,
+                     int cells, int side, READONLY float4 *colors) {
+  size_t i = get_global_id(0);
+  float4 pixel = a[i];
+  int x = X(i);
+  int y = Y(i);
+  float side_f = (float)side;
+  float fx = (float)x;
+  float fy = (float)y;
+  for (int ielement = 0; ielement < nelements; ielement++) {
+    float first = *coords++;
+    float count = *coords++;
+    float cell = *coords++;
+    float4 rgba = *colors++;
+    if (!(cell >= 0.0f && cell < (float)cells)) continue;
+    int base = (int)cell * side * side;
+    int q_end = (int)first + (int)count;
+    float coverage = 0.0f;
+    for (int q = (int)first; q < q_end; q++) {
+      int o = q * 24;
+      // the quad's box (its last four floats), in the kernel's axes
+      if (fx < quads[o + 20] || fx > quads[o + 21] || fy < quads[o + 22] || fy > quads[o + 23])
+        continue;
+      float d0 = fx - quads[o];
+      float d1 = fy - quads[o + 1];
+      float u = quads[o + 2] * d0 + quads[o + 3] * d1 + quads[o + 6];
+      float v = quads[o + 4] * d0 + quads[o + 5] * d1 + quads[o + 7];
+      float u_lo = quads[o + 14];
+      float u_hi = quads[o + 15];
+      float v_lo = quads[o + 17];
+      float v_hi = quads[o + 18];
+      float s = (u - u_lo) * quads[o + 16] + (v - v_lo) * quads[o + 19];
+      if (!(s <= 1.0f)) {
+        u = quads[o + 8] * d0 + quads[o + 9] * d1 + quads[o + 12];
+        v = quads[o + 10] * d0 + quads[o + 11] * d1 + quads[o + 13];
+      }
+      // within the quad (overlapping its neighbours by 0.001 texel) and the cell's ramp
+      if (!(u >= u_lo - 0.001f && u <= u_hi + 0.001f && v >= v_lo && v <= v_hi)) continue;
+      if (!(u > -1.0f && u < side_f && v > -1.0f && v < side_f)) continue;
+      float u0 = floor(u);
+      float v0 = floor(v);
+      float fu = u - u0;
+      float fv = v - v0;
+      int iu = (int)u0;
+      int iv = (int)v0;
+      // bilinear, texels outside the cell 0
+      float t00 = (iv >= 0 && iu >= 0) ? atlas[base + iv * side + iu] : 0.0f;
+      float t01 = (iv >= 0 && iu + 1 < side) ? atlas[base + iv * side + iu + 1] : 0.0f;
+      float t10 = (iv + 1 < side && iu >= 0) ? atlas[base + (iv + 1) * side + iu] : 0.0f;
+      float t11 = (iv + 1 < side && iu + 1 < side) ? atlas[base + (iv + 1) * side + iu + 1] : 0.0f;
+      float top = t00 * (1.0f - fu) + t01 * fu;
+      float bottom = t10 * (1.0f - fu) + t11 * fu;
+      float sample = top * (1.0f - fv) + bottom * fv;
+      coverage = sample > coverage ? sample : coverage;
+    }
+    if (!(coverage > 0.0f)) continue;
+    // Porter-Duff "over" with the stroke's colour at coverage x its opacity
+    float alpha = coverage * rgba.w;
+    pixel.x = rgba.x * alpha + pixel.x * (1.0f - alpha);
+    pixel.y = rgba.y * alpha + pixel.y * (1.0f - alpha);
+    pixel.z = rgba.z * alpha + pixel.z * (1.0f - alpha);
+    pixel.w = alpha + pixel.w * (1.0f - alpha);
+  }
+  a[i] = pixel;
+  barrier(CLK_GLOBAL_MEM_FENCE);
+}
+</%block>

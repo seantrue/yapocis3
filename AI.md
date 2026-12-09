@@ -64,6 +64,16 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-09 — The strips kernel: atlas cells bent along paths (Claude Opus 5.5)
+
+**Asked:** Virtual Impressionist's F6, bent brush strokes. The maintainer asked whether a scanned stroke "can be bent to follow a contour line", had both approaches prototyped ("prototype the warp"), then answered "Yes." to a new kernel beside `stamps` rather than replacing it, and picked the design on the decisions page (round 4 of VI's `docs/DECISIONS.md`: paths traced by a VI node, the kernel only draws; the whole chain through to PlumImpress).
+
+**What Claude did.** `graphics4` gains `strips` (and `strips_tiled`, `_res` aliases) on OpenCL, Metal, CUDA and numba (~75 LOC a GPU backend, ~95 numba), `yapocis.lib.strips` (~205 LOC: strip rows to per-stroke quads, each quad two triangles with host-computed float64 affine maps to texels, rounded to float32; `strips_from_stamps`), `Graphics4.strips` (~25 LOC), and `tests/lib/graphics/test_strips.py` (~155 LOC, 6 tests: a straight strip equals its stamp within 1.1e-5 on OpenCL, Metal and numba; tiled and chunked equal plain bit for bit; a hairpin fold inks no pixel twice; one colour a stroke; boxes; degenerate strokes). Strokes are the kernel's elements and the quads a whole array, so the screen-tile index and chunking work per stroke unchanged. A stroke's coverage is the largest of its quads' samples, then laid over once. `stamps` is unchanged.
+
+**Not checked:** the CUDA kernel was not compiled or run (no CUDA on this Mac); it is the OpenCL body with the CUDA signature, as `stamps` is. `tests/backend/test_kernel_template_cache.py::test_hash_is_what_was_asked` fails outside commonkit's test-run harness with or without this change; the rest of the suite passes on this Mac.
+
+**Division of labor:** the maintainer chose the approach and the design; Claude prototyped, wrote the kernel, wrappers and tests.
+
 ### 2026-12-07 — Round shapes over screen tiles, and the stamps kernel (Claude Opus 5.5)
 
 **Asked:** the maintainer's pointillism work in Virtual Impressionist (round 2 of its `docs/DECISIONS.md`): dots drawn as brush-dab stamps, "OK. Time to integrate." carried it down through yapocis to the Rust renderer and PlumImpress.
