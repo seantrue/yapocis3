@@ -582,3 +582,97 @@ def stamps(width, height, a, nelements, coords, atlas, cells, side, colors):
 
 def stamps_tiled(width, height, a, nelements, coords, atlas, cells, side, colors, tiles, items):
     return stamps(width, height, a, nelements, coords, atlas, cells, side, colors)
+
+
+@njit(cache=True)
+def _strips(a, nelements, coords, quads, atlas, cells, side, colors):
+    # the GPU kernels' arithmetic in float32, per stroke over its quads' boxes
+    # (yapocis.lib.strips)
+    side_f = np.float32(side)
+    one = np.float32(1.0)
+    zero = np.float32(0.0)
+    slack = np.float32(0.001)
+    rows, cols = a.shape[0], a.shape[1]
+    for k in range(nelements):
+        first = int(coords[k, 0])
+        count = int(coords[k, 1])
+        cell = coords[k, 2]
+        if not (cell >= 0.0 and cell < cells) or count <= 0:
+            continue
+        c = int(cell)
+        lo0 = rows
+        hi0 = -1
+        lo1 = cols
+        hi1 = -1
+        for q in range(first, first + count):
+            lo0 = min(lo0, max(0, int(np.ceil(quads[q, 20]))))
+            hi0 = max(hi0, min(rows - 1, int(np.floor(quads[q, 21]))))
+            lo1 = min(lo1, max(0, int(np.ceil(quads[q, 22]))))
+            hi1 = max(hi1, min(cols - 1, int(np.floor(quads[q, 23]))))
+        if hi0 < lo0 or hi1 < lo1:
+            continue
+        cov = np.zeros((hi0 - lo0 + 1, hi1 - lo1 + 1), np.float32)
+        for q in range(first, first + count):
+            r = quads[q]
+            b0 = max(lo0, int(np.ceil(r[20])))
+            e0 = min(hi0, int(np.floor(r[21])))
+            b1 = max(lo1, int(np.ceil(r[22])))
+            e1 = min(hi1, int(np.floor(r[23])))
+            for x in range(b0, e0 + 1):
+                d0 = np.float32(x) - r[0]
+                for y in range(b1, e1 + 1):
+                    d1 = np.float32(y) - r[1]
+                    u = r[2] * d0 + r[3] * d1 + r[6]
+                    v = r[4] * d0 + r[5] * d1 + r[7]
+                    s = (u - r[14]) * r[16] + (v - r[17]) * r[19]
+                    if not (s <= 1.0):
+                        u = r[8] * d0 + r[9] * d1 + r[12]
+                        v = r[10] * d0 + r[11] * d1 + r[13]
+                    if not (u >= r[14] - slack and u <= r[15] + slack
+                            and v >= r[17] and v <= r[18]):
+                        continue
+                    if not (u > -1.0 and u < side_f and v > -1.0 and v < side_f):
+                        continue
+                    u0 = np.floor(u)
+                    v0 = np.floor(v)
+                    fu = u - u0
+                    fv = v - v0
+                    iu = int(u0)
+                    iv = int(v0)
+                    t00 = atlas[c, iv, iu] if (iv >= 0 and iu >= 0) else zero
+                    t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < side) else zero
+                    t10 = atlas[c, iv + 1, iu] if (iv + 1 < side and iu >= 0) else zero
+                    t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < side and iu + 1 < side)
+                           else zero)
+                    top = t00 * (one - fu) + t01 * fu
+                    bottom = t10 * (one - fu) + t11 * fu
+                    sample = top * (one - fv) + bottom * fv
+                    if sample > cov[x - lo0, y - lo1]:
+                        cov[x - lo0, y - lo1] = sample
+        rgba = colors[k]
+        for x in range(lo0, hi0 + 1):
+            for y in range(lo1, hi1 + 1):
+                cv = cov[x - lo0, y - lo1]
+                if not (cv > 0.0):
+                    continue
+                alpha = cv * rgba[3]
+                for ch in range(3):
+                    a[x, y, ch] = rgba[ch] * alpha + a[x, y, ch] * (one - alpha)
+                a[x, y, 3] = alpha + a[x, y, 3] * (one - alpha)
+
+
+def strips(width, height, a, nelements, coords, quads, atlas, cells, side, colors):
+    """numbax strips: coords and quads in (row, column) kernel order (yapocis.lib.strips),
+    drawn per stroke over its quads' boxes, as the GPU kernels' arithmetic in float32
+    (without their exact operation order guaranteed, so its pixels are its own)."""
+    img = a.reshape(a.shape[0], a.shape[1], 4) if a.ndim == 3 else a
+    _strips(img, int(nelements), np.asarray(coords, np.float32).reshape(-1, 3),
+            np.asarray(quads, np.float32).reshape(-1, 24),
+            np.asarray(atlas, np.float32).reshape(int(cells), int(side), int(side)),
+            int(cells), int(side), np.asarray(colors, np.float32).reshape(-1, 4))
+    return a
+
+
+def strips_tiled(width, height, a, nelements, coords, quads, atlas, cells, side, colors,
+                 tiles, items):
+    return strips(width, height, a, nelements, coords, quads, atlas, cells, side, colors)
