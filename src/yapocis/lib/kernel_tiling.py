@@ -41,6 +41,10 @@ TILE_SIZE = 16
 MIN_SHAPES = 64
 #: shapes drawn per dispatch: a pixel's colour is kept in the image between chunks
 CHUNK_SHAPES = 16384
+#: the most entries an index may hold for shapes costly to test at a pixel (``stamps``: an
+#: affine map and a bilinear atlas sample; ``strips``: that for every quad of a stroke), where
+#: tiles pay however many tiles each shape reaches (64 MB of int32)
+MAX_COSTLY_ITEMS = 1 << 24
 
 
 # --- the index -------------------------------------------------------------------------------

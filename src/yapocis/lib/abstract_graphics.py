@@ -43,7 +43,7 @@ class Whole:
 
 def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=False,
                widths=None, aa_widths=None, colors=None, write=None, read=None,
-               boxes=None) -> None:
+               boxes=None, max_items=None) -> None:
     """Draw ``shape`` (lines, rects, circles, triangles, mesh_triangles, ellipses) over
     ``image`` with ``kmgr``: ``coords`` in kernel order, then the per-shape ``arrays`` in the
     kernel's order (lines: widths, aa_widths, colors; the others: aa_widths, colors).
@@ -56,7 +56,8 @@ def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=Fals
     the same shapes in the same order as the plain kernel's single call: the same result.
 
     ``boxes``: the shapes' boxes, when ``kernel_tiling.shape_boxes`` doesn't know the shape
-    (stamps). An argument wrapped in ``Whole`` goes to every call unsliced.
+    (stamps). An argument wrapped in ``Whole`` goes to every call unsliced. ``max_items``: the
+    most entries a chunk's index may hold (``kernel_tiling.tile_index``'s default when None).
     """
     n = len(coords)
     arg = lambda x, part=None: (x.value if isinstance(x, Whole)  # noqa: E731
@@ -76,7 +77,7 @@ def draw_tiled(kmgr, shape, image, coords, arrays, *, global_size, resident=Fals
                                            colors=colors)
     for part in parts:
         chunk = [arg(x, part) for x in (coords, *arrays)]
-        index = kernel_tiling.tile_index(boxes[part], extent)
+        index = kernel_tiling.tile_index(boxes[part], extent, max_items=max_items)
         if index is not None and len(index[1]) == 0:
             continue   # every shape of the chunk is off the image: nothing to draw
         kernel = shape if index is None else shape + "_tiled"
