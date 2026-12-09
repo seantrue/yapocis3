@@ -6,6 +6,7 @@ Low level wrappers around the OpenCL graphics kernels.
 
 import numpy as np
 
+from yapocis.lib import kernel_tiling
 from yapocis.lib import stamps as stamps_lib
 from yapocis.lib import strips as strips_lib
 from yapocis.lib.abstract_graphics import (
@@ -249,10 +250,12 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
         xy = getattr(self.kmgr, "_backend_name", None) in XY_SHAPE_BACKENDS
         coords = stamps_lib.stamp_transforms(st, side, xy)
         colors = self.coerce_colors(coords, **kwargs)
+        # Van Gogh #1's and #2's stamps reach 9 tiles or more each, past the default limit of
+        # 8 a shape; untiled, every pixel tested every stamp (1.3 s a layer on Metal, 0.07 s)
         draw_tiled(self.kmgr, "stamps", image, coords, (Whole(atlas), colors),
                    global_size=image.size // self.CHANNELS,
                    boxes=stamps_lib.stamp_boxes(st, side, xy), write=self.write,
-                   read=self.read)
+                   read=self.read, max_items=kernel_tiling.MAX_COSTLY_ITEMS)
 
     def strips(self, image, points, atlas, **kwargs):
         """Atlas cells from ``atlas`` (cells, side, side) bent along paths onto the RGBA
@@ -273,6 +276,9 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
         if len(quads) == 0:
             return
         colors = self.coerce_colors(strokes, **kwargs)
+        # A stroke's test is a loop over its quads: tiles pay even when strokes span many.
+        # Van Gogh #3's strokes reach 36 to 169 tiles each, past the default limit of 8 a
+        # shape; untiled, every pixel tested every quad (4.5 s a layer on Metal, 0.05 s tiled)
         draw_tiled(self.kmgr, "strips", image, strokes, (Whole(quads), Whole(atlas), colors),
                    global_size=image.size // self.CHANNELS, boxes=boxes, write=self.write,
-                   read=self.read)
+                   read=self.read, max_items=kernel_tiling.MAX_COSTLY_ITEMS)

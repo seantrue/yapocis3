@@ -152,3 +152,153 @@ def test_degenerate_strokes_draw_nothing(monkeypatch):
     ])
     image = draw("strips", rows, at, colours(4), monkeypatch, plain=True)
     assert (image == 0.5).all()
+
+
+# --- quad_records, computed at once, against one quad at a time ------------------------------
+
+
+def _quad_records_one_at_a_time(points, atlas_or_rows, side, xy):
+    """quad_records as first written, a quad at a time in Python floats (the Rust port's
+    order): the reference the vectorized version must equal bit for bit."""
+    pt = strips_lib.as_points(points)
+    rows_of = np.asarray(atlas_or_rows, np.float64)
+    if rows_of.ndim == 3:
+        rows_of = strips_lib.ink_rows(rows_of)
+    cells = len(rows_of)
+    h = (side - 1) / 2.0
+
+    def corner(row, v):
+        _, x, y, dx, dy, size, _, _ = row
+        norm = np.sqrt(dx * dx + dy * dy)
+        off = (v - h) * (size / side)
+        return x + off * (-dy / norm), y + off * (dx / norm)
+
+    strokes, quads, boxes = [], [], []
+    for start, stop in strips_lib.stroke_runs(pt):
+        first = len(quads)
+        cell = pt[start, 6]
+        ok = (np.isfinite(pt[start:stop]).all() and 0 <= cell < cells
+              and np.isfinite(rows_of[int(cell)]).all() and stop - start >= 2)
+        lo0 = hi0 = lo1 = hi1 = None
+        if ok:
+            vlo, vhi = rows_of[int(cell)]
+            for i in range(start, stop - 1):
+                ra, rb = pt[i], pt[i + 1]
+                ua, ub = ra[7], rb[7]
+                if not (ub > ua):
+                    continue
+                pa, pb = corner(ra, vlo), corner(rb, vlo)
+                pc, pd = corner(ra, vhi), corner(rb, vhi)
+                ta, tb, tc, td = (ua, vlo), (ub, vlo), (ua, vhi), (ub, vhi)
+                m1, c1 = strips_lib._affine(pa, pb, pc, ta, tb, tc, pa)
+                m2, c2 = strips_lib._affine(pb, pd, pc, tb, td, tc, pa)
+                if not (np.isfinite(m1).all() and np.isfinite(m2).all()):
+                    continue
+                xs = (pa[0], pb[0], pc[0], pd[0])
+                ys = (pa[1], pb[1], pc[1], pd[1])
+                margin = 2.0 + 1e-5 * (max(abs(v) for v in xs) + max(abs(v) for v in ys))
+                bx = (min(xs) - margin, max(xs) + margin)
+                by = (min(ys) - margin, max(ys) + margin)
+                if xy:
+                    p, a1, a2, box = (pa[0], pa[1]), m1, m2, (*bx, *by)
+                else:
+                    p = (pa[1], pa[0])
+                    a1 = (m1[1], m1[0], m1[3], m1[2])
+                    a2 = (m2[1], m2[0], m2[3], m2[2])
+                    box = (*by, *bx)
+                quads.append((*p, *a1, *c1, *a2, *c2, ua, ub, 1.0 / (ub - ua),
+                              vlo, vhi, 1.0 / (vhi - vlo), *box))
+                lo0 = box[0] if lo0 is None else min(lo0, box[0])
+                hi0 = box[1] if hi0 is None else max(hi0, box[1])
+                lo1 = box[2] if lo1 is None else min(lo1, box[2])
+                hi1 = box[3] if hi1 is None else max(hi1, box[3])
+        count = len(quads) - first
+        strokes.append((first, count, cell if np.isfinite(cell) else -1.0))
+        boxes.append((lo0, hi0, lo1, hi1) if count else (-10.0, -9.0, -10.0, -9.0))
+    q = np.asarray(quads, np.float64).reshape(-1, strips_lib.QUAD_WIDTH)
+    return (np.asarray(strokes, np.float64).reshape(-1, 3).astype(np.float32),
+            q.astype(np.float32), np.asarray(boxes, np.float64).reshape(-1, 4))
+
+
+def awkward_points() -> np.ndarray:
+    """Bent strokes, then every kind of stroke that draws less: a single row, NaN and inf
+    rows, u not increasing (and equal), a cell out of range, a NaN cell, a blank cell, a zero
+    direction (no normal), size 0."""
+    pt = bent(40, samples=7)
+    n = int(pt[-1, 0]) + 1
+    rng = np.random.default_rng(5)
+    extra = []
+    for k, change in enumerate(["single", "nan", "inf", "u_back", "u_same", "cell_big",
+                                "cell_nan", "cell_blank", "dir_zero", "size_zero",
+                                "cell_neg"]):
+        rows = bent(1, seed=10 + k, samples=6)
+        rows[:, 0] = n + k
+        if change == "single":
+            rows = rows[:1]
+        elif change == "nan":
+            rows[2, 1] = np.nan
+        elif change == "inf":
+            rows[3, 2] = np.inf
+        elif change == "u_back":
+            rows[2:, 7] = rows[2:, 7][::-1]
+        elif change == "u_same":
+            rows[3, 7] = rows[2, 7]
+        elif change == "cell_big":
+            rows[0, 6] = 7
+        elif change == "cell_nan":
+            rows[0, 6] = np.nan
+        elif change == "cell_blank":
+            rows[0, 6] = 3
+        elif change == "dir_zero":
+            rows[1, 3:5] = 0.0
+        elif change == "size_zero":
+            rows[:, 5] = 0.0
+        elif change == "cell_neg":
+            rows[0, 6] = -1
+        rows[:, 1:3] += rng.uniform(-5, 5, 2)
+        extra.append(rows)
+    return np.concatenate([pt, *extra])
+
+
+@pytest.mark.parametrize("xy", [False, True])
+def test_quad_records_at_once_equal_one_at_a_time(xy):
+    at = np.concatenate([atlas(3), np.zeros((1, SIDE, SIDE), np.float32)])   # cell 3 blank
+    pt = awkward_points()
+    with np.errstate(all="ignore"):
+        want = _quad_records_one_at_a_time(pt, at, SIDE, xy)
+    got = strips_lib.quad_records(pt, at, SIDE, xy)
+    for w, g in zip(want, got, strict=True):
+        assert w.shape == g.shape and w.dtype == g.dtype
+        assert np.array_equal(w.view(np.uint8), g.view(np.uint8))
+
+
+def test_quad_records_of_nothing():
+    strokes, quads, boxes = strips_lib.quad_records(np.zeros((0, 8)), atlas(), SIDE, False)
+    assert strokes.shape == (0, 3) and quads.shape == (0, 24) and boxes.shape == (0, 4)
+    one = bent(1)[:1]
+    strokes, quads, boxes = strips_lib.quad_records(one, atlas(), SIDE, False)
+    assert strokes.tolist() == [[0.0, 0.0, one[0, 6]]] and quads.shape == (0, 24)
+
+
+@pytest.mark.parametrize("kind", ["strips", "stamps"])
+def test_big_strokes_still_tile(kind, monkeypatch):
+    """Strokes reaching many tiles each (past the default 8 index entries a shape) still draw
+    through a tile index: untiled, every pixel tests every stroke (Van Gogh #3 took 4.5 s a
+    layer that way, 0.05 s tiled), and the tiled draw is the same, bit for bit."""
+    st = stamps(200, seed=7)
+    st[:, 4] = 90.0                              # every stamp about 6 x 6 tiles
+    data = st if kind == "stamps" else strips_lib.strips_from_stamps(st, SIDE, 4)
+    at, cols = atlas(), colours(200)
+    built = []
+    tile_index = kernel_tiling.tile_index
+
+    def spy(*args, **kwargs):
+        index = tile_index(*args, **kwargs)
+        built.append(index is not None)
+        return index
+
+    monkeypatch.setattr(kernel_tiling, "tile_index", spy)
+    got = draw(kind, data, at, cols, monkeypatch)
+    assert built == [True]
+    monkeypatch.setattr(kernel_tiling, "tile_index", tile_index)
+    assert np.array_equal(got, draw(kind, data, at, cols, monkeypatch, plain=True))

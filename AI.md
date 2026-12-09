@@ -64,6 +64,19 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-09 — Stamps and strips always tiled; strip quads computed at once (Claude Opus 5.5)
+
+**Asked:** the maintainer: "strip painting is very slow; look at optimizing the kernels", then "CPM".
+
+**What Claude found.** The kernels never got a tile index. `kernel_tiling.tile_index` refuses an index of more than 8 entries a shape (plus 2 a tile), and Van Gogh #3's strokes reach 36 to 169 tiles of 16 px each (Van Gogh #1's and #2's stamps 9 or more), so every pixel tested every quad of every stroke. `strips.quad_records` also built its quads in a Python loop, 0.4 to 0.9 s a layer. Measured on Van Gogh #3's captured calls (Virtual-Impressionist's untracked `claude-debug/strips_speed/`).
+
+**What changed.**
+- `kernel_tiling.MAX_COSTLY_ITEMS` (2^24 entries) and `draw_tiled(max_items=)`, which `Graphics4.stamps` and `strips` pass (~15 LOC). The same pixels, bit for bit.
+- `quad_records` computes every quad at once in numpy, with the same operations in the same order (~85 LOC replacing ~60): 0.88 s to 0.022 s for 100,884 quads, bit-identical.
+- Tests (~150 LOC): the loop, kept in `test_strips.py` as the reference, against the vectorized version in both axis orders over awkward strokes (a single row, NaN and inf rows, u decreasing and equal, cells out of range, NaN and blank, a zero direction, size 0); and big stamps and strips still draw through an index, bit for bit with the plain kernel. Both of those fail on the old code.
+
+**Result.** Van Gogh #3's strips on Metal 1.78 s to 0.042 s and 4.57 s to 0.049 s a layer; Van Gogh #1's and #2's stamps 0.42 to 1.36 s to 0.06 to 0.08 s. `tests/lib/graphics` 387 passed. yapocis-rs #45 makes the same change.
+
 ### 2026-12-09 — The strips kernel: atlas cells bent along paths (Claude Opus 5.5)
 
 **Asked:** Virtual Impressionist's F6, bent brush strokes. The maintainer asked whether a scanned stroke "can be bent to follow a contour line", had both approaches prototyped ("prototype the warp"), then answered "Yes." to a new kernel beside `stamps` rather than replacing it, and picked the design on the decisions page (round 4 of VI's `docs/DECISIONS.md`: paths traced by a VI node, the kernel only draws; the whole chain through to PlumImpress).

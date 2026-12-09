@@ -76,10 +76,10 @@ def ink_rows(atlas: np.ndarray) -> np.ndarray:
     return out
 
 
-def _corner(row, v, h, side):
-    """The picture point of texel (row's u, v): the row's point plus (v - h) texels along its
-    normal (-dy, dx)."""
-    _, x, y, dx, dy, size, _, _ = row
+def _corners(rows, v, h, side):
+    """The picture points of texel (each row's u, v): the row's point plus (v - h) texels
+    along its normal (-dy, dx). ``rows`` (n, 8), ``v`` (n,)."""
+    x, y, dx, dy, size = rows[:, 1], rows[:, 2], rows[:, 3], rows[:, 4], rows[:, 5]
     norm = np.sqrt(dx * dx + dy * dy)
     k = size / side
     off = (v - h) * k
@@ -88,7 +88,8 @@ def _corner(row, v, h, side):
 
 def _affine(pa, pb, pc, ta, tb, tc, anchor):
     """The map from picture (x, y) to texel (u, v) taking pa, pb, pc to ta, tb, tc: the
-    matrix m (u row then v row, x column then y column) and the texel c at ``anchor``."""
+    matrix m (u row then v row, x column then y column) and the texel c at ``anchor``. Each
+    argument a pair of arrays (or scalars), elementwise."""
     e1x, e1y = pb[0] - pa[0], pb[1] - pa[1]
     e2x, e2y = pc[0] - pa[0], pc[1] - pa[1]
     det = e1x * e2y - e2x * e1y
@@ -121,69 +122,90 @@ def quad_records(points, atlas_or_rows, side: int, xy: bool
     hi1 in the kernel's axes. A pixel uses the first map when
     (u - u_lo) du_inv + (v - v_lo) dv_inv <= 1 by it, else the second's, and is in the quad
     when that map's u is within u_lo - ``U_SLACK`` .. u_hi + ``U_SLACK`` and its v within
-    v_lo .. v_hi (and the cell's -1 .. side)."""
+    v_lo .. v_hi (and the cell's -1 .. side).
+
+    A quad joins rows i and i + 1 of a stroke whose rows are all finite, whose cell is one of
+    the atlas's with ink, and that has two rows or more, where u increases from row i to
+    i + 1 and both triangles' maps are finite. Every quad is computed at once, elementwise in
+    float64 with the operations in the same order as one at a time (the Rust port's order):
+    the same bits."""
     pt = as_points(points)
     rows_of = np.asarray(atlas_or_rows, np.float64)
     if rows_of.ndim == 3:
         rows_of = ink_rows(rows_of)
     cells = len(rows_of)
     h = (side - 1) / 2.0
-    strokes = []
-    quads = []
-    boxes = []
-    for start, stop in stroke_runs(pt):
-        first = len(quads)
-        cell = pt[start, 6]
-        ok = (np.isfinite(pt[start:stop]).all() and 0 <= cell < cells
-              and np.isfinite(rows_of[int(cell)]).all() and stop - start >= 2)
-        lo0 = hi0 = lo1 = hi1 = None
-        if ok:
-            vlo, vhi = rows_of[int(cell)]
-            for i in range(start, stop - 1):
-                ra, rb = pt[i], pt[i + 1]
-                ua, ub = ra[7], rb[7]
-                if not (ub > ua):
-                    continue
-                pa = _corner(ra, vlo, h, side)
-                pb = _corner(rb, vlo, h, side)
-                pc = _corner(ra, vhi, h, side)
-                pd = _corner(rb, vhi, h, side)
-                ta, tb, tc, td = (ua, vlo), (ub, vlo), (ua, vhi), (ub, vhi)
-                m1, c1 = _affine(pa, pb, pc, ta, tb, tc, pa)
-                m2, c2 = _affine(pb, pd, pc, tb, td, tc, pa)
-                if not (np.isfinite(m1).all() and np.isfinite(m2).all()):
-                    continue
-                xs = (pa[0], pb[0], pc[0], pd[0])
-                ys = (pa[1], pb[1], pc[1], pd[1])
-                margin = 2.0 + 1e-5 * (max(abs(v) for v in xs) + max(abs(v) for v in ys))
-                bx = (min(xs) - margin, max(xs) + margin)
-                by = (min(ys) - margin, max(ys) + margin)
-                if xy:
-                    p = (pa[0], pa[1])
-                    a1 = m1                                 # (u: x, y), (v: x, y)
-                    a2 = m2
-                    box = (*bx, *by)
-                else:
-                    p = (pa[1], pa[0])
-                    a1 = (m1[1], m1[0], m1[3], m1[2])       # d0 is the row (y)
-                    a2 = (m2[1], m2[0], m2[3], m2[2])
-                    box = (*by, *bx)
-                quads.append((*p, *a1, *c1, *a2, *c2,
-                              ua, ub, 1.0 / (ub - ua),
-                              vlo, vhi, 1.0 / (vhi - vlo), *box))
-                lo0 = box[0] if lo0 is None else min(lo0, box[0])
-                hi0 = box[1] if hi0 is None else max(hi0, box[1])
-                lo1 = box[2] if lo1 is None else min(lo1, box[2])
-                hi1 = box[3] if hi1 is None else max(hi1, box[3])
-        count = len(quads) - first
-        strokes.append((first, count, cell if np.isfinite(cell) else -1.0))
-        boxes.append((lo0, hi0, lo1, hi1) if count else (-10.0, -9.0, -10.0, -9.0))
-    if len(quads) >= MAX_QUADS:
-        raise ValueError(f"strips: at most {MAX_QUADS - 1} quads, not {len(quads)}")
-    q = np.asarray(quads, np.float64).reshape(-1, QUAD_WIDTH)
-    return (np.asarray(strokes, np.float64).reshape(-1, STROKE_WIDTH).astype(np.float32),
-            q.astype(np.float32),
-            np.asarray(boxes, np.float64).reshape(-1, 4))
+    runs = np.asarray(stroke_runs(pt), np.int64).reshape(-1, 2)
+    nstrokes = len(runs)
+    starts, stops = runs[:, 0], runs[:, 1]
+    cell = pt[starts, 6] if nstrokes else np.zeros(0)
+    # each stroke: drawable at all?
+    ok = stops - starts >= 2
+    if nstrokes:
+        ok &= np.logical_and.reduceat(np.isfinite(pt).all(axis=1), starts)
+    with np.errstate(invalid="ignore"):
+        ok &= (cell >= 0) & (cell < cells)
+    ci = np.where(ok, cell, 0).astype(np.int64)
+    if cells:
+        ok &= np.isfinite(rows_of[np.minimum(ci, cells - 1)]).all(axis=1)
+    # quads: row i and i + 1 of a drawable stroke with u increasing
+    stroke_of = np.repeat(np.arange(nstrokes), stops - starts)
+    i = np.flatnonzero(ok[stroke_of[:-1]] & (stroke_of[:-1] == stroke_of[1:])) \
+        if len(pt) > 1 else np.zeros(0, np.int64)
+    with np.errstate(invalid="ignore"):
+        i = i[pt[i + 1, 7] > pt[i, 7]]
+    s = stroke_of[i]
+    ra, rb = pt[i], pt[i + 1]
+    ua, ub = ra[:, 7], rb[:, 7]
+    vlo, vhi = rows_of[ci[s], 0], rows_of[ci[s], 1]
+    with np.errstate(all="ignore"):
+        pa = _corners(ra, vlo, h, side)
+        pb = _corners(rb, vlo, h, side)
+        pc = _corners(ra, vhi, h, side)
+        pd = _corners(rb, vhi, h, side)
+        ta, tb, tc, td = (ua, vlo), (ub, vlo), (ua, vhi), (ub, vhi)
+        m1, c1 = _affine(pa, pb, pc, ta, tb, tc, pa)
+        m2, c2 = _affine(pb, pd, pc, tb, td, tc, pa)
+        keep = np.isfinite(np.column_stack([*m1, *m2])).all(axis=1) if len(i) else \
+            np.zeros(0, bool)
+        xs = np.column_stack([pa[0], pb[0], pc[0], pd[0]])[keep]
+        ys = np.column_stack([pa[1], pb[1], pc[1], pd[1]])[keep]
+        margin = 2.0 + 1e-5 * (np.abs(xs).max(axis=1, initial=0.0)
+                               + np.abs(ys).max(axis=1, initial=0.0))
+        bx = (xs.min(axis=1, initial=np.inf) - margin, xs.max(axis=1, initial=-np.inf) + margin)
+        by = (ys.min(axis=1, initial=np.inf) - margin, ys.max(axis=1, initial=-np.inf) + margin)
+    s = s[keep]
+    pick = lambda t: tuple(np.asarray(a)[keep] for a in t)  # noqa: E731
+    m1, c1, m2, c2 = pick(m1), pick(c1), pick(m2), pick(c2)
+    pa = pick(pa)
+    ua, ub, vlo, vhi = ua[keep], ub[keep], vlo[keep], vhi[keep]
+    if xy:
+        p = (pa[0], pa[1])
+        a1, a2 = m1, m2                                   # (u: x, y), (v: x, y)
+        box = (*bx, *by)
+    else:
+        p = (pa[1], pa[0])
+        a1 = (m1[1], m1[0], m1[3], m1[2])                 # d0 is the row (y)
+        a2 = (m2[1], m2[0], m2[3], m2[2])
+        box = (*by, *bx)
+    with np.errstate(divide="ignore"):
+        q = np.column_stack([*p, *a1, *c1, *a2, *c2, ua, ub, 1.0 / (ub - ua),
+                             vlo, vhi, 1.0 / (vhi - vlo), *box]).reshape(-1, QUAD_WIDTH)
+    if len(q) >= MAX_QUADS:
+        raise ValueError(f"strips: at most {MAX_QUADS - 1} quads, not {len(q)}")
+    count = np.bincount(s, minlength=nstrokes)
+    first = np.cumsum(count) - count
+    strokes = np.column_stack([first, count, np.where(np.isfinite(cell), cell, -1.0)])
+    boxes = np.tile([-10.0, -9.0, -10.0, -9.0], (nstrokes, 1))
+    has = count > 0
+    if has.any():
+        at = first[has]
+        boxes[has] = np.column_stack([np.minimum.reduceat(box[0], at),
+                                      np.maximum.reduceat(box[1], at),
+                                      np.minimum.reduceat(box[2], at),
+                                      np.maximum.reduceat(box[3], at)])
+    return (strokes.reshape(-1, STROKE_WIDTH).astype(np.float32), q.astype(np.float32),
+            boxes.reshape(-1, 4))
 
 
 def strips_from_stamps(stamps, side: int, samples: int = 2) -> np.ndarray:
