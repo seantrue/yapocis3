@@ -9,6 +9,17 @@ for use with the convolves interface.
 import numpy as np
 
 
+def float_literal(value):
+    """A convolution weight as a single-precision C literal, for the OpenCL and CUDA templates.
+
+    Used as a Mako filter (``${conv[j] | float_literal}``). A bare ``0.0625`` is a double
+    in OpenCL C and CUDA, which makes the multiply-add around it double: slow where the
+    device has fp64 and wrong or a build error where it has none. Mako may pass the
+    value already turned into a string, so it goes through float() either way.
+    """
+    return repr(float(value)) + "f"
+
+
 def generate_hamming(size):
     """Generate Hamming window of given size, normalized to sum to 1."""
     n = np.arange(size)
