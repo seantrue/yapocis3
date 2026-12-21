@@ -1,4 +1,4 @@
-<%! from yapocis.lib.convolve_kernels import float_literal %>
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 /* Separable convolution kernels for OpenCL, with kernel names and constants determined at compile time */
 <%include file="helpers.mako"/>
 % for name, conv in convs:

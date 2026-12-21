@@ -1,4 +1,4 @@
-<%! from yapocis.lib.convolve_kernels import float_literal %>
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 /* One dimensional convolution with a kernel conv that is determined at compile time */
 
 <% left = len(conv)//2 %>

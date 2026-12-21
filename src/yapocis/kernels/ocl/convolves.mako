@@ -1,4 +1,4 @@
-<%! from yapocis.lib.convolve_kernels import float_literal %>
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 /* Multiple one-dimensional convolutions given names and kernels at compile time */
 
 % for name, conv in convs:

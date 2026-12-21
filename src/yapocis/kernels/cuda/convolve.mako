@@ -1,4 +1,4 @@
-<%! from yapocis.lib.convolve_kernels import float_literal %>
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 <%include file="constants.mako"/>
 <%include file="helpers.mako"/>
 
