@@ -22,7 +22,7 @@ __kernel void lines(int width, int height, READWRITE float4 *a, int nelements,
 
   float2 point = (float2)((float)x, (float)y);
   for (int ielement = 0; ielement < nelements; ielement++) {
-    float threshold = ((*rdist++ * .5) + .5);
+    float threshold = ((*rdist++ * .5f) + .5f);
     float aa_width = *aa_widths++;
     float threshold2 = threshold * threshold;
     float2 linestart = *coords++;

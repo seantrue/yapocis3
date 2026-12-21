@@ -1,3 +1,4 @@
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 <%include file="constants.mako"/>
 <%include file="helpers.mako"/>
 
@@ -11,10 +12,10 @@ void ${name}(int width,  float* a, float* ret )
     if (i >= (size_t)width) return;
     float sum;
     size_t right = width-${left};
-    sum = 0.0;
+    sum = 0.0f;
     if ((i > (size_t)${left}) &&  (i < right)) {
 	%for j in range(len(conv)):
-       sum = sum + a[i+(${j-left})] * ${conv[j]};
+       sum = sum + a[i+(${j-left})] * ${conv[j] | float_literal};
     %endfor
     }
     ret[i] = sum;
@@ -31,10 +32,10 @@ extern "C" __kernel void ${name}_fast(int width,  float* a, float* ret, int chun
     for (int j = 0; j < n; j++) {
         size_t i = start + (size_t)j;
         if (i >= (size_t)width) return;
-        float sum = 0.0;
+        float sum = 0.0f;
         if ((i > (size_t)${left}) &&  (i < right)) {
         %for k in range(len(conv)):
-           sum = sum + a[i+(${k-left})] * ${conv[k]};
+           sum = sum + a[i+(${k-left})] * ${conv[k] | float_literal};
         %endfor
         }
         ret[i] = sum;

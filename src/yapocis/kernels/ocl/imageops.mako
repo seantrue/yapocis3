@@ -20,7 +20,7 @@ __kernel void stretch(__global float *input, float input_min, float input_max, f
 __kernel void binarize(__global float *input, float threshold, __global float *output) {
     size_t i = get_global_id(0);
     float value = input[i];
-    value = value >= threshold ? 1.0 : 0.0;
+    value = value >= threshold ? 1.0f : 0.0f;
     output[i] = value;
 }
 

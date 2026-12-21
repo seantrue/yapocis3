@@ -1,3 +1,4 @@
+<%! from yapocis.lib.convolve_kernels import float_literal %>\
 /* One dimensional convolution with a kernel conv that is determined at compile time */
 
 <% left = len(conv)//2 %>
@@ -7,10 +8,10 @@ void ${name}(int width,  __global float* a, __global float* ret )
     size_t i = get_global_id(0);
     float sum;
     size_t right = width-${left};
-    sum = 0.0;
+    sum = 0.0f;
     if ((i > (size_t)${left}) &&  (i < right)) {
 	%for j in range(len(conv)):
-       sum = sum + a[i+(${j-left})] * ${conv[j]};
+       sum = sum + a[i+(${j-left})] * ${conv[j] | float_literal};
     %endfor
     }
     ret[i] = sum;
@@ -27,10 +28,10 @@ __kernel void ${name}_fast(int width,  __global float* a, __global float* ret, i
     for (int j = 0; j < n; j++) {
         size_t i = start + (size_t)j;
         if (i >= (size_t)width) return;
-        float sum = 0.0;
+        float sum = 0.0f;
         if ((i > (size_t)${left}) &&  (i < right)) {
         %for k in range(len(conv)):
-           sum = sum + a[i+(${k-left})] * ${conv[k]};
+           sum = sum + a[i+(${k-left})] * ${conv[k] | float_literal};
         %endfor
         }
         ret[i] = sum;

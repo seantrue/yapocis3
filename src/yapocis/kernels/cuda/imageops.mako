@@ -26,7 +26,7 @@ extern "C" __kernel void binarize(float *input, float threshold, float *output G
     RETURN_IF_OUTSIDE(get_global_id(0))
     size_t i = get_global_id(0);
     float value = input[i];
-    value = value >= threshold ? 1.0 : 0.0;
+    value = value >= threshold ? 1.0f : 0.0f;
     output[i] = value;
 }
 

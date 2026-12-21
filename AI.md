@@ -64,6 +64,24 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-20 — Program cache keyed on build options; single-precision literals in the OpenCL and CUDA kernels (Claude Opus 5.5)
+
+**Asked:** the maintainer was porting beignet (Intel's discontinued OpenCL driver) to LLVM 14 to get OpenCL on a Haswell Mac mini, and ran the yapocis suite as its acceptance test. After the beignet-side fixes, one OpenCL failure was left: "go" (investigate it). Then "Commit the change", then "yes, add the f suffixes", then "Change cuda as well, commit and push the branch, and checkout and test it on yellowfin", then "cpmd".
+
+**Program cache (c02d2e8).** `test_dft_path_matches_numpy[512/1000-ocl]` failed only in the full suite (error 5.4e-3 against 1e-3). `KernelManagerBase`'s class-level program cache was keyed on `(hash(source), device_name)` only. `test_smoke` built the FFT first with the fast-math defaults. `FFT()` then asked for `-cl-opt-disable` and silently got that fast-math program, whose fast sin/cos gave exactly the failing error. Built as asked, the kernel's error is 3.0e-4, the same as an exact host emulation (2.9e-4). `repr(options)` is now part of the key (~10 LOC). This affects any device, not only beignet.
+
+**Literals (e9563a4).** An unsuffixed `0.5` is a double in OpenCL C and CUDA, so the arithmetic around it is done in double: slow where the device has fp64, a build error or garbage where it has none. On beignet before its own fix, the convolutions returned 1e12, inf and NaN. Every hand-written float literal in `kernels/ocl` and `kernels/cuda` now ends in `f`, about 340 in each backend, most of them in the `colormath.mako` tables. The convolution weights are written into the source from Python, so they now go through `convolve_kernels.float_literal`, a Mako filter (`${conv[j] | float_literal}`). CUDA's NVRTC-only `M_PI` fallback in `constants.mako` is now a float; under nvcc the host headers' `M_PI` still comes first. Metal has no double, so it was left alone.
+
+**Checked.** On the Haswell (beignet): the full suite gave OpenCL 412/412 after the cache fix, and the same results again after the literals. None of the 66 rendered OpenCL kernels has a double literal. On yellowfin (RTX 3080): the CUDA subset (`-k cuda`) had 414 pass, 0 fail, 4 skipped (B22 among them). None of the 23 rendered CUDA kernels has a double literal. The full suite on yellowfin was stopped at 78% by `earlyoom`: the machine's long-running services left about 5 GB free. It had 2 failures by then, not identified from the log. The three failures outside this change, `test_hash_is_what_was_asked` and the two numbax `test_tiled_chunks_equal_plain[...-lines-Graphics4-numbax]`, fail on both machines with or without it.
+
+**Paired with yapocis-rs #46 (merged d7e7c97).** The PR's rustcpu CI failed: yapocis-rs reads the convolution weights back out of the rendered OpenCL and rejected `0.25f`, and its CPU ports compute in f64 wherever the OpenCL had a bare literal. Claude had not checked the bundle's consumers before changing the text. The maintainer chose a paired change over keeping the OpenCL literals. yapocis-rs re-vendored the bundle from `d250696`: its convolve port follows each kernel's literals (f32 for `0.25f`, f64 for a bare `0.25`), and the hsi, colormath and graphics ports compute in f32. No parity fixture was re-recorded, since the float results stay within their tolerances. CI's `YAPOCIS_RS_REF` moved to that merge. `d250696` also removes a blank first line that the `<%!` import left in the rendered convolution sources.
+
+**AI defects.** Two problems in Claude's process, caught by Claude before merging, neither reaching the code:
+- The test run that saved rendered kernels was started while the filter was still being renamed, so it was discarded and run again.
+- On yellowfin, the first detached run died when its ssh session closed. The second never started, because its `pkill -f` pattern matched the ssh command's own shell.
+
+**Division of labor:** the maintainer chose to fix the literals in yapocis and in CUDA as well. Claude found both causes, wrote the changes, and ran the tests.
+
 ### 2026-12-09 — Stamps and strips always tiled; strip quads computed at once (Claude Opus 5.5)
 
 **Asked:** the maintainer: "strip painting is very slow; look at optimizing the kernels", then "CPM".
