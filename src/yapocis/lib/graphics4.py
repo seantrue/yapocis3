@@ -234,9 +234,9 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
     CHANNELS = 4
 
     def stamps(self, image, stamps, atlas, **kwargs):
-        """Stamp coverage masks from ``atlas`` (cells, side, side) onto the RGBA ``image``:
-        ``stamps`` rows (x, y, dx, dy, size, cell), each turned to (dx, dy), scaled so the
-        cell's side spans ``size`` pixels, centred at (x, y) to the sub-pixel, sampled
+        """Stamp coverage masks from ``atlas`` (cells, rows, cols: square cells or not)
+        onto the RGBA ``image``: ``stamps`` rows (x, y, dx, dy, size, cell), each turned to
+        (dx, dy), scaled so the cell's width (its columns) spans ``size`` pixels, centred at (x, y) to the sub-pixel, sampled
         bilinearly, and painted in its colour (``color`` or ``colors``, opacity in the fourth
         channel) at its coverage, "over" (``yapocis.lib.stamps``). In order, tiled like the
         other shapes."""
@@ -244,9 +244,9 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
         if len(st) == 0:
             return
         atlas = np.ascontiguousarray(atlas, np.float32)
-        if atlas.ndim != 3 or atlas.shape[1] != atlas.shape[2] or atlas.shape[0] == 0:
-            raise ValueError(f"stamps: the atlas is (cells, side, side), not {atlas.shape}")
-        side = atlas.shape[1]
+        if atlas.ndim != 3 or 0 in atlas.shape:
+            raise ValueError(f"stamps: the atlas is (cells, rows, cols), not {atlas.shape}")
+        rows, side = atlas.shape[1], atlas.shape[2]
         xy = getattr(self.kmgr, "_backend_name", None) in XY_SHAPE_BACKENDS
         coords = stamps_lib.stamp_transforms(st, side, xy)
         colors = self.coerce_colors(coords, **kwargs)
@@ -254,12 +254,12 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
         # 8 a shape; untiled, every pixel tested every stamp (1.3 s a layer on Metal, 0.07 s)
         draw_tiled(self.kmgr, "stamps", image, coords, (Whole(atlas), colors),
                    global_size=image.size // self.CHANNELS,
-                   boxes=stamps_lib.stamp_boxes(st, side, xy), write=self.write,
+                   boxes=stamps_lib.stamp_boxes(st, side, xy, rows), write=self.write,
                    read=self.read, max_items=kernel_tiling.MAX_COSTLY_ITEMS)
 
     def strips(self, image, points, atlas, **kwargs):
-        """Atlas cells from ``atlas`` (cells, side, side) bent along paths onto the RGBA
-        ``image``: ``points`` rows (stroke, x, y, dx, dy, size, cell, u), each stroke a run of
+        """Atlas cells from ``atlas`` (cells, rows, cols: square cells or not) bent along
+        paths onto the RGBA ``image``: ``points`` rows (stroke, x, y, dx, dy, size, cell, u), each stroke a run of
         rows with the same ``stroke``, drawn as a textured strip through them, sampled
         bilinearly and painted in its colour (``color`` or ``colors``, one per stroke, opacity
         in the fourth channel) at its coverage, "over" (``yapocis.lib.strips``). In order,
@@ -268,11 +268,11 @@ class Graphics4(AbstractGraphics, GraphicsSetup4):
         if len(pt) == 0:
             return
         atlas = np.ascontiguousarray(atlas, np.float32)
-        if atlas.ndim != 3 or atlas.shape[1] != atlas.shape[2] or atlas.shape[0] == 0:
-            raise ValueError(f"strips: the atlas is (cells, side, side), not {atlas.shape}")
-        side = atlas.shape[1]
+        if atlas.ndim != 3 or 0 in atlas.shape:
+            raise ValueError(f"strips: the atlas is (cells, rows, cols), not {atlas.shape}")
+        rows, side = atlas.shape[1], atlas.shape[2]
         xy = getattr(self.kmgr, "_backend_name", None) in XY_SHAPE_BACKENDS
-        strokes, quads, boxes = strips_lib.quad_records(pt, atlas, side, xy)
+        strokes, quads, boxes = strips_lib.quad_records(pt, atlas, side, xy, rows)
         if len(quads) == 0:
             return
         colors = self.coerce_colors(strokes, **kwargs)

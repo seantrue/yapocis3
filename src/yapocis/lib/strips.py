@@ -9,9 +9,12 @@ consecutive rows ``(stroke, x, y, dx, dy, size, cell, u)`` with the same ``strok
   ``u`` lies, in pixels (x = column, y = row);
 - ``dx, dy``: the direction the cell's columns run there (any length but 0; the cell's rows
   run along the normal (-dy, dx), as in a stamp);
-- ``size``: the pixels the cell's side spans there;
+- ``size``: the pixels the cell's width (its columns) spans there, as a stamp's;
 - ``cell``: which of the atlas's cells (the stroke's first row's is used);
 - ``u``: the texel column, increasing along the strip; -1 to side covers the whole cell.
+
+The atlas is ``(cells, rows, cols)``, as ``yapocis.lib.stamps`` describes: below ``side`` is
+the cell's width, cols, and ``rows`` its height (the same as ``side`` when left out).
 
 A stamp ``(x, y, dx, dy, size, cell)`` is the strip of two rows at u = -1 and u = side,
 placed (side + 1) / 2 texels apart along (dx, dy) about (x, y); more rows bend it.
@@ -64,10 +67,10 @@ def stroke_runs(points) -> list[tuple[int, int]]:
 
 def ink_rows(atlas: np.ndarray) -> np.ndarray:
     """Each cell's (lo, hi): its first and last rows holding any ink, a texel further each
-    way (where the bilinear ramp ends), within -1 .. side. A blank cell gets (nan, nan)."""
+    way (where the bilinear ramp ends), within -1 .. rows. A blank cell gets (nan, nan)."""
     at = np.asarray(atlas)
-    side = at.shape[1]
-    inked = (at > 0).any(axis=2)                       # (cells, side)
+    side = at.shape[1]                                 # the cell's rows
+    inked = (at > 0).any(axis=2)                       # (cells, rows)
     out = np.full((len(at), 2), np.nan)
     for c in range(len(at)):
         rows = np.flatnonzero(inked[c])
@@ -78,7 +81,8 @@ def ink_rows(atlas: np.ndarray) -> np.ndarray:
 
 def _corners(rows, v, h, side):
     """The picture points of texel (each row's u, v): the row's point plus (v - h) texels
-    along its normal (-dy, dx). ``rows`` (n, 8), ``v`` (n,)."""
+    along its normal (-dy, dx). ``rows`` (n, 8), ``v`` (n,); ``h`` the cell's middle row,
+    ``side`` its width in texels (a texel is size / side pixels)."""
     x, y, dx, dy, size = rows[:, 1], rows[:, 2], rows[:, 3], rows[:, 4], rows[:, 5]
     norm = np.sqrt(dx * dx + dy * dy)
     k = size / side
@@ -105,15 +109,17 @@ def _affine(pa, pb, pc, ta, tb, tc, anchor):
     return (mu0, mu1, mv0, mv1), (cu, cv)
 
 
-def quad_records(points, atlas_or_rows, side: int, xy: bool
+def quad_records(points, atlas_or_rows, side: int, xy: bool, rows: int | None = None
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The kernel's arrays: ``strokes`` (one row a stroke: first quad, quads, cell; float32),
     ``quads`` (``QUAD_WIDTH`` floats a quad, float32) and each stroke's box in the kernel's
     axes, [lo0, hi0, lo1, hi1] (``kernel_tiling``'s layout; a stroke with no quads gets a box
     off the image).
 
-    ``atlas_or_rows``: the atlas (cells, side, side), or ``ink_rows`` of it. ``xy``: the
-    kernel's axes are (column, row) (CUDA); else (row, column) (OpenCL, Metal, numbax).
+    ``atlas_or_rows``: the atlas (cells, rows, side), or ``ink_rows`` of it. ``side``: the
+    cell's width in texels; ``rows``: its height (the atlas's when one is given, else
+    ``side``). ``xy``: the kernel's axes are (column, row) (CUDA); else (row, column) (OpenCL,
+    Metal, numbax).
 
     A quad: p0, p1 (its first corner, in the kernel's axes); the first triangle's map
     a00, a01, a10, a11, c0, c1 (texel u = a00 d0 + a01 d1 + c0, v = a10 d0 + a11 d1 + c1,
@@ -122,7 +128,7 @@ def quad_records(points, atlas_or_rows, side: int, xy: bool
     hi1 in the kernel's axes. A pixel uses the first map when
     (u - u_lo) du_inv + (v - v_lo) dv_inv <= 1 by it, else the second's, and is in the quad
     when that map's u is within u_lo - ``U_SLACK`` .. u_hi + ``U_SLACK`` and its v within
-    v_lo .. v_hi (and the cell's -1 .. side).
+    v_lo .. v_hi (and the cell's -1 .. side by -1 .. rows).
 
     A quad joins rows i and i + 1 of a stroke whose rows are all finite, whose cell is one of
     the atlas's with ink, and that has two rows or more, where u increases from row i to
@@ -132,9 +138,11 @@ def quad_records(points, atlas_or_rows, side: int, xy: bool
     pt = as_points(points)
     rows_of = np.asarray(atlas_or_rows, np.float64)
     if rows_of.ndim == 3:
+        if rows is None:
+            rows = rows_of.shape[1]
         rows_of = ink_rows(rows_of)
     cells = len(rows_of)
-    h = (side - 1) / 2.0
+    h = ((side if rows is None else rows) - 1) / 2.0
     runs = np.asarray(stroke_runs(pt), np.int64).reshape(-1, 2)
     nstrokes = len(runs)
     starts, stops = runs[:, 0], runs[:, 1]

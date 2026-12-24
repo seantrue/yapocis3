@@ -43,8 +43,9 @@ def colours(n: int, seed: int = 1) -> np.ndarray:
     return c
 
 
-def bent(n: int, seed: int = 2, samples: int = 9) -> np.ndarray:
-    """n strokes curving along circular arcs (some tight enough to fold)."""
+def bent(n: int, seed: int = 2, samples: int = 9, SIDE: int = SIDE) -> np.ndarray:
+    """n strokes curving along circular arcs (some tight enough to fold). SIDE: the cell's
+    columns."""
     rng = np.random.default_rng(seed)
     rows = []
     for k in range(n):
@@ -157,15 +158,16 @@ def test_degenerate_strokes_draw_nothing(monkeypatch):
 # --- quad_records, computed at once, against one quad at a time ------------------------------
 
 
-def _quad_records_one_at_a_time(points, atlas_or_rows, side, xy):
+def _quad_records_one_at_a_time(points, atlas_or_rows, side, xy, rows=None):
     """quad_records as first written, a quad at a time in Python floats (the Rust port's
     order): the reference the vectorized version must equal bit for bit."""
     pt = strips_lib.as_points(points)
     rows_of = np.asarray(atlas_or_rows, np.float64)
     if rows_of.ndim == 3:
+        rows = rows_of.shape[1] if rows is None else rows
         rows_of = strips_lib.ink_rows(rows_of)
     cells = len(rows_of)
-    h = (side - 1) / 2.0
+    h = ((side if rows is None else rows) - 1) / 2.0
 
     def corner(row, v):
         _, x, y, dx, dy, size, _, _ = row
@@ -302,3 +304,78 @@ def test_big_strokes_still_tile(kind, monkeypatch):
     assert built == [True]
     monkeypatch.setattr(kernel_tiling, "tile_index", tile_index)
     assert np.array_equal(got, draw(kind, data, at, cols, monkeypatch, plain=True))
+
+
+# --- rectangular cells: (cells, rows, cols) ---------------------------------------------------
+
+#: rows, cols of a cell: long, tall, and a hairline stroke's 24:1
+RECTS = [(8, 40), (30, 9), (5, 120)]
+
+
+def rect_atlas(rows: int, cols: int, cells: int = 3, seed: int = 0) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    a = rng.random((cells, rows, cols)).astype(np.float32)
+    a[:, 0, :] = 0.0
+    a[:, -1, :] = 0.0                       # ink rows 1 .. rows - 2
+    a[:, 1:-1, -1] = 1.0
+    return a
+
+
+def rect_stamps(n: int, cols: int, seed: int = 0) -> np.ndarray:
+    st = stamps(n, seed)
+    st[:, 4] *= cols / SIDE                 # about as large per texel as the square scenes
+    return st
+
+
+@pytest.mark.parametrize("shape", RECTS)
+@pytest.mark.parametrize("backend", get_test_backends())
+def test_rectangular_straight_strips_draw_the_stamps(backend, shape, monkeypatch):
+    monkeypatch.setenv("YAPOCIS_BACKEND", backend)
+    rows, cols = shape
+    st, at, cs = rect_stamps(300, cols, seed=3), rect_atlas(rows, cols, seed=4), colours(300, 5)
+    want = draw("stamps", st, at, cs, monkeypatch)
+    for samples in (2, 5):
+        got = draw("strips", strips_lib.strips_from_stamps(st, cols, samples), at, cs,
+                   monkeypatch)
+        assert (got != 0.5).any(axis=2).mean() > 0.1
+        assert np.abs(got - want).max() < 5e-5
+
+
+@pytest.mark.parametrize("shape", RECTS)
+@pytest.mark.parametrize("backend", get_test_backends())
+def test_rectangular_bent_strips_tile(backend, shape, monkeypatch):
+    monkeypatch.setenv("YAPOCIS_BACKEND", backend)
+    rows, cols = shape
+    pts, at, cs = bent(150, SIDE=cols), rect_atlas(rows, cols), colours(150)
+    pts[:, 5] *= cols / SIDE
+    want = draw("strips", pts, at, cs, monkeypatch, plain=True)
+    assert np.isfinite(want).all()
+    assert (want != 0.5).any(axis=2).mean() > 0.1
+    assert np.array_equal(want, draw("strips", pts, at, cs, monkeypatch))
+    assert np.array_equal(want, draw("strips", pts, at, cs, monkeypatch, chunk=32))
+
+
+@pytest.mark.parametrize("shape", RECTS)
+@pytest.mark.parametrize("xy", [False, True])
+def test_rectangular_quad_records_at_once_equal_one_at_a_time(xy, shape):
+    rows, cols = shape
+    at = np.concatenate([rect_atlas(rows, cols), np.zeros((1, rows, cols), np.float32)])
+    pt = awkward_points()
+    with np.errstate(all="ignore"):
+        want = _quad_records_one_at_a_time(pt, at, cols, xy)
+        # the atlas's rows, or its ink rows with the cell's height named: the same records
+        named = strips_lib.quad_records(pt, strips_lib.ink_rows(at), cols, xy, rows=rows)
+    got = strips_lib.quad_records(pt, at, cols, xy)
+    assert len(got[1]) > 0
+    for w, g, n in zip(want, got, named, strict=True):
+        assert w.shape == g.shape and w.dtype == g.dtype
+        assert np.array_equal(w.view(np.uint8), g.view(np.uint8))
+        assert np.array_equal(n.view(np.uint8), g.view(np.uint8))
+
+
+def test_square_quad_records_are_the_rectangle_with_equal_sides():
+    pt, at = bent(60, seed=9), atlas()
+    a = strips_lib.quad_records(pt, strips_lib.ink_rows(at), SIDE, False)
+    b = strips_lib.quad_records(pt, strips_lib.ink_rows(at), SIDE, False, rows=SIDE)
+    for x, y in zip(a, b, strict=True):
+        assert np.array_equal(x.view(np.uint8), y.view(np.uint8))

@@ -516,10 +516,14 @@ def ellipses_tiled(width, height, a, nelements, coords, aa_widths, colors, tiles
 
 
 @njit(cache=True)
-def _stamps(a, nelements, coords, atlas, cells, side, colors):
+def _stamps(a, nelements, coords, atlas, cells, arows, acols, colors):
     # the GPU kernels' arithmetic in float32, per stamp over its box (yapocis.lib.stamps)
-    side_f = np.float32(side)
-    half_side = (side_f - np.float32(1.0)) * np.float32(0.5)
+    # the atlas's cells are arows x acols texels (rows, cols: the image's)
+    rows_f = np.float32(arows)
+    cols_f = np.float32(acols)
+    half_u = (cols_f - np.float32(1.0)) * np.float32(0.5)
+    half_v = (rows_f - np.float32(1.0)) * np.float32(0.5)
+    longer = max(arows, acols)
     one = np.float32(1.0)
     rows, cols = a.shape[0], a.shape[1]
     for k in range(nelements):
@@ -535,7 +539,7 @@ def _stamps(a, nelements, coords, atlas, cells, side, colors):
         scale = np.sqrt(np.float64(a00) * a00 + np.float64(a01) * a01)
         if not (scale > 0.0) or not np.isfinite(p0) or not np.isfinite(p1):
             continue
-        reach = (side + 1.0) / (2.0 * scale) * 1.4142135623730951 + 2.0
+        reach = (longer + 1.0) / (2.0 * scale) * 1.4142135623730951 + 2.0
         lo0 = max(0, int(np.floor(p0 - reach)))
         hi0 = min(rows - 1, int(np.ceil(p0 + reach)))
         lo1 = max(0, int(np.floor(p1 - reach)))
@@ -546,9 +550,9 @@ def _stamps(a, nelements, coords, atlas, cells, side, colors):
             d0 = np.float32(x) - p0
             for y in range(lo1, hi1 + 1):
                 d1 = np.float32(y) - p1
-                u = a00 * d0 + a01 * d1 + half_side
-                v = a10 * d0 + a11 * d1 + half_side
-                if not (u > -1.0 and u < side_f and v > -1.0 and v < side_f):
+                u = a00 * d0 + a01 * d1 + half_u
+                v = a10 * d0 + a11 * d1 + half_v
+                if not (u > -1.0 and u < cols_f and v > -1.0 and v < rows_f):
                     continue
                 u0 = np.floor(u)
                 v0 = np.floor(v)
@@ -557,9 +561,9 @@ def _stamps(a, nelements, coords, atlas, cells, side, colors):
                 iu = int(u0)
                 iv = int(v0)
                 t00 = atlas[c, iv, iu] if (iv >= 0 and iu >= 0) else np.float32(0.0)
-                t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < side) else np.float32(0.0)
-                t10 = atlas[c, iv + 1, iu] if (iv + 1 < side and iu >= 0) else np.float32(0.0)
-                t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < side and iu + 1 < side)
+                t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < acols) else np.float32(0.0)
+                t10 = atlas[c, iv + 1, iu] if (iv + 1 < arows and iu >= 0) else np.float32(0.0)
+                t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < arows and iu + 1 < acols)
                        else np.float32(0.0))
                 top = t00 * (one - fu) + t01 * fu
                 bottom = t10 * (one - fu) + t11 * fu
@@ -569,26 +573,30 @@ def _stamps(a, nelements, coords, atlas, cells, side, colors):
                 a[x, y, 3] = alpha + a[x, y, 3] * (one - alpha)
 
 
-def stamps(width, height, a, nelements, coords, atlas, cells, side, colors):
+def stamps(width, height, a, nelements, coords, atlas, cells, rows, cols, colors):
     """numbax stamps: coords in (row, column) kernel order (yapocis.lib.stamps). numbax
     draws per stamp, over its box, as the GPU kernels' arithmetic in float32 (without their
     exact operation order guaranteed, so its pixels are its own)."""
     img = a.reshape(a.shape[0], a.shape[1], 4) if a.ndim == 3 else a
     _stamps(img, int(nelements), np.asarray(coords, np.float32).reshape(-1, 7),
-            np.asarray(atlas, np.float32).reshape(int(cells), int(side), int(side)),
-            int(cells), int(side), np.asarray(colors, np.float32).reshape(-1, 4))
+            np.asarray(atlas, np.float32).reshape(int(cells), int(rows), int(cols)),
+            int(cells), int(rows), int(cols),
+            np.asarray(colors, np.float32).reshape(-1, 4))
     return a
 
 
-def stamps_tiled(width, height, a, nelements, coords, atlas, cells, side, colors, tiles, items):
-    return stamps(width, height, a, nelements, coords, atlas, cells, side, colors)
+def stamps_tiled(width, height, a, nelements, coords, atlas, cells, rows, cols, colors, tiles,
+                 items):
+    return stamps(width, height, a, nelements, coords, atlas, cells, rows, cols, colors)
 
 
 @njit(cache=True)
-def _strips(a, nelements, coords, quads, atlas, cells, side, colors):
+def _strips(a, nelements, coords, quads, atlas, cells, arows, acols, colors):
     # the GPU kernels' arithmetic in float32, per stroke over its quads' boxes
     # (yapocis.lib.strips)
-    side_f = np.float32(side)
+    # the atlas's cells are arows x acols texels (rows, cols: the image's)
+    rows_f = np.float32(arows)
+    cols_f = np.float32(acols)
     one = np.float32(1.0)
     zero = np.float32(0.0)
     slack = np.float32(0.001)
@@ -631,7 +639,7 @@ def _strips(a, nelements, coords, quads, atlas, cells, side, colors):
                     if not (u >= r[14] - slack and u <= r[15] + slack
                             and v >= r[17] and v <= r[18]):
                         continue
-                    if not (u > -1.0 and u < side_f and v > -1.0 and v < side_f):
+                    if not (u > -1.0 and u < cols_f and v > -1.0 and v < rows_f):
                         continue
                     u0 = np.floor(u)
                     v0 = np.floor(v)
@@ -640,9 +648,9 @@ def _strips(a, nelements, coords, quads, atlas, cells, side, colors):
                     iu = int(u0)
                     iv = int(v0)
                     t00 = atlas[c, iv, iu] if (iv >= 0 and iu >= 0) else zero
-                    t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < side) else zero
-                    t10 = atlas[c, iv + 1, iu] if (iv + 1 < side and iu >= 0) else zero
-                    t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < side and iu + 1 < side)
+                    t01 = atlas[c, iv, iu + 1] if (iv >= 0 and iu + 1 < acols) else zero
+                    t10 = atlas[c, iv + 1, iu] if (iv + 1 < arows and iu >= 0) else zero
+                    t11 = (atlas[c, iv + 1, iu + 1] if (iv + 1 < arows and iu + 1 < acols)
                            else zero)
                     top = t00 * (one - fu) + t01 * fu
                     bottom = t10 * (one - fu) + t11 * fu
@@ -661,18 +669,19 @@ def _strips(a, nelements, coords, quads, atlas, cells, side, colors):
                 a[x, y, 3] = alpha + a[x, y, 3] * (one - alpha)
 
 
-def strips(width, height, a, nelements, coords, quads, atlas, cells, side, colors):
+def strips(width, height, a, nelements, coords, quads, atlas, cells, rows, cols, colors):
     """numbax strips: coords and quads in (row, column) kernel order (yapocis.lib.strips),
     drawn per stroke over its quads' boxes, as the GPU kernels' arithmetic in float32
     (without their exact operation order guaranteed, so its pixels are its own)."""
     img = a.reshape(a.shape[0], a.shape[1], 4) if a.ndim == 3 else a
     _strips(img, int(nelements), np.asarray(coords, np.float32).reshape(-1, 3),
             np.asarray(quads, np.float32).reshape(-1, 24),
-            np.asarray(atlas, np.float32).reshape(int(cells), int(side), int(side)),
-            int(cells), int(side), np.asarray(colors, np.float32).reshape(-1, 4))
+            np.asarray(atlas, np.float32).reshape(int(cells), int(rows), int(cols)),
+            int(cells), int(rows), int(cols),
+            np.asarray(colors, np.float32).reshape(-1, 4))
     return a
 
 
-def strips_tiled(width, height, a, nelements, coords, quads, atlas, cells, side, colors,
+def strips_tiled(width, height, a, nelements, coords, quads, atlas, cells, rows, cols, colors,
                  tiles, items):
-    return strips(width, height, a, nelements, coords, quads, atlas, cells, side, colors)
+    return strips(width, height, a, nelements, coords, quads, atlas, cells, rows, cols, colors)
