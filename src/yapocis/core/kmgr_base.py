@@ -207,8 +207,8 @@ class KernelManagerBase(ABC):
     - _kernel_class: Type - Backend-specific Kernel wrapper class
     """
 
-    # Class-level program cache: (source_hash, device_name) -> compiled program
-    _programs: dict[tuple[str, str], Any] = {}
+    # Class-level program cache: (source_hash, device_name, repr(options)) -> compiled program
+    _programs: dict[tuple[int, str, str], Any] = {}
 
     # Backend identifier for template directories (override in subclass)
     _backend_name: str = None
@@ -329,8 +329,14 @@ class KernelManagerBase(ABC):
             with open(source_file, "w", encoding="utf-8") as f:
                 f.write(source)
 
-        # Check program cache
-        cache_key = (hash(source), str(device_name))
+        # Check program cache. The build options are part of the key: the same
+        # source built with different options (e.g. FFT's -cl-opt-disable versus
+        # the fast-math defaults) is a different program.
+        cache_key = (
+            hash(source),
+            str(device_name),
+            repr(options),  # options may be any backend-specific type
+        )
         if cache_key in self._programs:
             self.program = self._programs[cache_key]
         else:

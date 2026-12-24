@@ -6,7 +6,7 @@
 // For color math, see: http://www.brucelindbloom.com/index.html?Math.html
 // For white points, see: https://en.wikipedia.org/wiki/Standard_illuminant
 
-#define eps 1.0e-10
+#define eps 1.0e-10f
 
 
 #define RGBHSIK make_float4(0.0f, -1.0f / 3.0f, 2.0f / 3.0f, -1.0f)
@@ -16,7 +16,7 @@ __device__ __inline__ float3 _rgb2hsi(float3 c) {
     float4 q = c.x < p.x ? make_float4(p.x, p.y, p.w, c.x) : make_float4(c.x, p.y, p.z, p.x);
     float d = q.x - min(q.w, q.y);
     float hh = q.z + (q.w - q.y) / (6.0f * d + eps);
-    hh = hh < 0.0 ? -hh : hh;
+    hh = hh < 0.0f ? -hh : hh;
     float3 hsi = make_float3(hh , d / (q.x + eps), q.x);
     hsi = clamp(hsi, 0.0f, 1.0f-eps);
     return hsi;
@@ -34,14 +34,14 @@ __device__ __inline__ float3 _hsi2rgb(float3 hsi) {
 
 
 
-#define XK make_float3(.4124,.3576,.1805)
-#define YK make_float3(.2126,.7152,.0722)
-#define ZK make_float3(.0193,.1192,.9505)
-#define REFERENCE_WHITE make_float3(95.047,100.0,108.883)
+#define XK make_float3(.4124f,.3576f,.1805f)
+#define YK make_float3(.2126f,.7152f,.0722f)
+#define ZK make_float3(.0193f,.1192f,.9505f)
+#define REFERENCE_WHITE make_float3(95.047f,100.0f,108.883f)
 
 static __device__ __inline__ float adjustrgb(float v) {
     v = v <= .04045f ? v/12.92f : native_powr((v + 0.055f) / 1.055f, 2.4f);
-    return v*100.0;
+    return v*100.0f;
 }
 
 static __device__ __inline__ float3 _rgb2xyz(float3 rgb) {
