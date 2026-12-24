@@ -76,7 +76,7 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
 
 **Checked.** Square cells draw what they did, bit for bit: the host arrays and the renders on OpenCL, Metal and numba compared before and after (`claude-debug/atlas_cell_aspect/square_unchanged.py`, untracked). `tests/lib/graphics` on this Mac: 429 passed (ocl, metal, numbax), and 155 passed on rustcpu with yapocis-rs's matching branch built in. On the maintainer's Linux host (RTX 3080) the stamp and strip tests pass on CUDA, OpenCL and numba. Two of ixchel's atlases (cells 6 and 16 times as wide as high) were drawn on Metal and looked at.
 
-**Not done here.** Virtual Impressionist's nodes still cut atlases into square cells. CI's rustcpu job needs yapocis-rs's port merged and the pin moved, which follows this commit.
+**Not done here.** Virtual Impressionist's nodes still cut atlases into square cells. CI's rustcpu job builds yapocis-rs at #48's merge (f63099a), the CPU port of this change; the branch also merges main (#129), after which the tests were run again (560 passed on this Mac, rustcpu included).
 ### 2026-12-20 — Program cache keyed on build options; single-precision literals in the OpenCL and CUDA kernels (Claude Opus 5.5)
 
 **Asked:** the maintainer was porting beignet (Intel's discontinued OpenCL driver) to LLVM 14 to get OpenCL on a Haswell Mac mini, and ran the yapocis suite as its acceptance test. After the beignet-side fixes, one OpenCL failure was left: "go" (investigate it). Then "Commit the change", then "yes, add the f suffixes", then "Change cuda as well, commit and push the branch, and checkout and test it on yellowfin", then "cpmd".
