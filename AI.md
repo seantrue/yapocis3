@@ -64,6 +64,19 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+### 2026-12-24 — Stamps and strips take atlases of rectangular cells (Claude Fable 5.2)
+
+**Asked:** the maintainer, deciding how Virtual Impressionist's lexicons of ixchel's strokes are stored (its `docs/DECISIONS.md`, round 7, S1): "One atlas per aspect class: equal rectangular cells side by side (say fine_6: cells 6 times as wide as high). The nodes gain a cell aspect argument, default 1 (today's behavior)"; then "start the cell-aspect argument in Yapocis3 graphics4 on a branch", "run on yellowfin; update rustcpu and yapocis-rs to match" and "go for 1-3" (the first being this commit and its merge).
+
+**What changed.** A stroke 6 or 24 times as long as it is wide in a square cell is mostly empty texels, and visibly blurred when drawn large.
+- `graphics4.interface`: the eight stamps and strips declarations pass the atlas's three dimensions (`width_of`, `height_of`, `depth_of`: cells, rows, cols) where they passed two.
+- The OpenCL, Metal and CUDA kernels and the numba ones take `int rows, int cols` for `int side` (~190 LOC changed across the four): the cell's center is ((cols - 1) / 2, (rows - 1) / 2), and texels stay square, `size` being the pixels the cell's columns span.
+- `lib/stamps.py`, `lib/strips.py`, `lib/graphics4.py` (~60 LOC): `stamp_boxes` and `quad_records` gain `rows` (None: a square cell); a stamp's box is a square about the cell's longer side; an atlas that isn't three-dimensional is refused with a message.
+- Tests (~200 LOC): rectangular cells of three shapes against a float64 reference of the documented arithmetic, their geometry, their boxes holding every changed pixel, straight rectangular strips drawing their stamps, bent ones tiled equal to plain, and a square cell given as a rectangle with equal sides.
+
+**Checked.** Square cells draw what they did, bit for bit: the host arrays and the renders on OpenCL, Metal and numba compared before and after (`claude-debug/atlas_cell_aspect/square_unchanged.py`, untracked). `tests/lib/graphics` on this Mac: 429 passed (ocl, metal, numbax), and 155 passed on rustcpu with yapocis-rs's matching branch built in. On the maintainer's Linux host (RTX 3080) the stamp and strip tests pass on CUDA, OpenCL and numba. Two of ixchel's atlases (cells 6 and 16 times as wide as high) were drawn on Metal and looked at.
+
+**Not done here.** Virtual Impressionist's nodes still cut atlases into square cells. CI's rustcpu job builds yapocis-rs at #48's merge (f63099a), the CPU port of this change; the branch also merges main (#129), after which the tests were run again (560 passed on this Mac, rustcpu included).
 ### 2026-12-20 — Program cache keyed on build options; single-precision literals in the OpenCL and CUDA kernels (Claude Opus 5.5)
 
 **Asked:** the maintainer was porting beignet (Intel's discontinued OpenCL driver) to LLVM 14 to get OpenCL on a Haswell Mac mini, and ran the yapocis suite as its acceptance test. After the beignet-side fixes, one OpenCL failure was left: "go" (investigate it). Then "Commit the change", then "yes, add the f suffixes", then "Change cuda as well, commit and push the branch, and checkout and test it on yellowfin", then "cpmd".

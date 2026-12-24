@@ -7,12 +7,16 @@ A stamp is a row ``(x, y, dx, dy, size, cell)``:
 - ``x, y``: its centre in pixels (x = column, y = row), anywhere, not only at pixel centres;
 - ``dx, dy``: the direction the cell's columns run in the picture (any length but 0; a
   direction, not an angle, so no trigonometry is needed and the result ports exactly);
-- ``size``: the pixels the cell's side spans (the cell is drawn as a size x size square);
+- ``size``: the pixels the cell's width (its columns) spans: the cell is drawn size pixels
+  along (dx, dy) and size x rows / cols across, a size x size square when its cells are square;
 - ``cell``: which of the atlas's cells.
 
-The atlas is ``(cells, side, side)`` float32 coverage, 0..1, row-major. Texel (r, c) sits at
-cell coordinates (c, r); the cell's centre is ((side - 1) / 2, (side - 1) / 2), and a texel
-fades to 0 over one texel beyond the cell's edge.
+The atlas is ``(cells, rows, cols)`` float32 coverage, 0..1, row-major: every cell the same
+shape, square (``(cells, side, side)``) or not (a long stroke in a cell as wide as it needs).
+Texel (r, c) sits at cell coordinates (c, r); the cell's centre is ((cols - 1) / 2,
+(rows - 1) / 2), and a texel fades to 0 over one texel beyond the cell's edge. Texels are
+square in the picture, size / cols pixels each. In the functions below ``side`` is the cell's
+width, cols, and ``rows`` its height where that matters (the same as ``side`` when left out).
 
 The host computes each stamp's affine map from kernel pixel to atlas texel in float64 with
 ``sqrt``, ``*`` and ``/`` only (correctly rounded everywhere), then rounds it to float32: the
@@ -41,8 +45,9 @@ def as_stamps(stamps) -> np.ndarray:
 
 def stamp_transforms(stamps, side: int, xy: bool) -> np.ndarray:
     """Each stamp's kernel row (p0, p1, a00, a01, a10, a11, cell), float32. The kernel's texel
-    column is a00 * d0 + a01 * d1 + (side - 1) / 2 and its row a10 * d0 + a11 * d1 + the same,
-    with d the kernel pixel minus (p0, p1). ``xy``: the kernel's axes are (column, row) (CUDA);
+    column is a00 * d0 + a01 * d1 + (side - 1) / 2 and its row a10 * d0 + a11 * d1 +
+    (rows - 1) / 2, with d the kernel pixel minus (p0, p1); ``side`` is the cell's width in
+    texels (the map does not depend on its height). ``xy``: the kernel's axes are (column, row) (CUDA);
     else (row, column) (OpenCL, Metal, numbax).
 
     In picture terms, with c, s the unit direction and k = side / size texels a pixel:
@@ -69,16 +74,19 @@ def stamp_transforms(stamps, side: int, xy: bool) -> np.ndarray:
     return out.astype(np.float32)
 
 
-def stamp_boxes(stamps, side: int, xy: bool) -> np.ndarray:
+def stamp_boxes(stamps, side: int, xy: bool, rows: int | None = None) -> np.ndarray:
     """Each stamp's box in the kernel's axes, [lo0, hi0, lo1, hi1] (``kernel_tiling``'s
     layout): every pixel whose texel lies within the cell and its one-texel ramp, at most
-    size (side + 1) / (2 side) from the centre along each cell axis, so within sqrt(2) times
-    that of it, widened by 2 pixels and a relative margin for float32 rounding. A stamp with a
+    size (longer + 1) / (2 side) from the centre along each cell axis (longer: the larger of
+    the cell's ``side`` columns and ``rows``), so within sqrt(2) times that of it, widened by
+    2 pixels and a relative margin for float32 rounding. For a long cell that is a square
+    about its length: up to sqrt(2) wider than its turned rectangle needs. A stamp with a
     non-finite value gets a NaN box (every tile)."""
     st = as_stamps(stamps)
     x, y, size = st[:, 0], st[:, 1], st[:, 4]
     p0, p1 = (x, y) if xy else (y, x)
-    reach = np.abs(size) * (float(side) + 1.0) / (2.0 * float(side)) * SQRT2
+    longer = float(max(side, side if rows is None else rows))
+    reach = np.abs(size) * (longer + 1.0) / (2.0 * float(side)) * SQRT2
     reach = reach + 2.0 + 1e-5 * (np.abs(p0) + np.abs(p1) + np.abs(size))
     boxes = np.stack([p0 - reach, p0 + reach, p1 - reach, p1 + reach], axis=1)
     bad = ~np.isfinite(st).all(axis=1)

@@ -14,13 +14,14 @@ on:
 env:
   # The yapocis-rs commit the yapocis_rs wheel is built from. Move it to a
   # merged yapocis-rs commit, never a branch.
-  # yapocis-rs #46's merge: single-precision literals, the CPU ports follow them (#129).
+  # yapocis-rs #48's merge: the CPU port of rectangular atlas cells (stamps and strips).
+  # Before it, yapocis-rs #46's merge: single-precision literals, the CPU ports follow them (#129).
   # Before it, #44's merge: the CPU port of strips (#127).
   # Before that, #40's merge: the CPU port of the round shapes over tiles and of stamps (#126).
   # Before that, #39's merge: the CPU port of the tiled shape kernels (#124). It holds #38
   # (float2/float4 parameters, B24), #31 (the CPU port of the colorspace kernels), #32 (the CPU
   # port's DFT reduces its angle in integers), #29 (the graphics fix) and #25 (the hash facade).
-  YAPOCIS_RS_REF: d7e7c97777e0a383c521dd4d4b102fc4da695164
+  YAPOCIS_RS_REF: f63099adeac1c0700fb086f1ae29598767f77690
   PYTHON_VERSION: "3.13"
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_RELEASE_DEBUG: "0"
