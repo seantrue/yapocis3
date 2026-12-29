@@ -55,7 +55,7 @@ Options:
 
 #### devices
 
-List OpenCL/Metal/CUDA devices:
+List OpenCL devices. Use `yapocis-tools backends` to inspect other backends.
 
 ```bash
 $ yapocis-tools devices --list
@@ -68,6 +68,10 @@ Apple M4 Max
   Max work group size: 1024
   ...
 ```
+
+If PyOpenCL reports no platform, `devices` prints `No OpenCL platform found.` to
+standard error and exits with status 1. This keeps the diagnostic out of
+`--list` output.
 
 #### assets
 

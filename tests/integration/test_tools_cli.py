@@ -570,6 +570,35 @@ class TestIntegration:
 class TestErrorConditions:
     """Tests for error conditions and edge cases."""
 
+    @pytest.mark.parametrize("options", [[], ["--list"], ["Example GPU"]])
+    def test_devices_without_opencl_platform(self, options, capsys):
+        """No platform is a CLI diagnostic, never a device name (#108)."""
+        import pyopencl as cl
+
+        # CL_PLATFORM_NOT_FOUND_KHR from the OpenCL ICD extension.
+        error = cl.LogicError(cl._cl._ErrorRecord("clGetPlatformIDs", -1001, ""))
+        with (
+            patch("yapocis.ocl.device.get_platforms", side_effect=error),
+            patch("sys.argv", ["yapocis-tools", "devices", *options]),
+        ):
+            assert main() == 1
+
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err == "No OpenCL platform found.\n"
+
+    def test_devices_does_not_hide_other_opencl_errors(self):
+        """Other discovery failures must not be mistaken for a missing platform."""
+        import pyopencl as cl
+
+        error = cl.LogicError(
+            cl._cl._ErrorRecord("clGetPlatformIDs", cl.status_code.INVALID_VALUE, "")
+        )
+        with patch("yapocis.ocl.device.get_platforms", side_effect=error):
+            with pytest.raises(cl.LogicError) as raised:
+                cmd_devices(MockArgs(list=False, devices=[]))
+        assert raised.value is error
+
     def test_assets_invalid_type(self, capsys):
         """Test listing invalid asset type."""
         args = MockArgs(

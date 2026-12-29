@@ -97,11 +97,21 @@ def cmd_assets(args):
 
 
 def cmd_devices(args):
-    """List OpenCL/Metal/CUDA devices and their configurations."""
+    """List OpenCL devices and their configurations."""
+    import pyopencl as cl
+
     from yapocis.ocl.device import get_available_device_names
     from yapocis.utils.config import print_config
 
-    device_names = get_available_device_names()
+    try:
+        device_names = get_available_device_names()
+    except cl.LogicError as exc:
+        # PyOpenCL only exports this constant when built with cl_khr_icd.
+        platform_not_found = getattr(cl.status_code, "PLATFORM_NOT_FOUND_KHR", -1001)
+        if getattr(exc, "code", None) != platform_not_found:
+            raise
+        print("No OpenCL platform found.", file=sys.stderr)
+        return 1
 
     if args.list:
         for device_name in device_names:
@@ -1635,9 +1645,7 @@ Examples:
     assets_parser.add_argument("assets", nargs="*", help="Asset names to find")
 
     # Devices subcommand
-    devices_parser = subparsers.add_parser(
-        "devices", help="List OpenCL/Metal/CUDA devices"
-    )
+    devices_parser = subparsers.add_parser("devices", help="List OpenCL devices")
     devices_parser.add_argument(
         "--list", action="store_true", help="List device names only"
     )
