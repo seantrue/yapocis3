@@ -64,6 +64,13 @@ This document tracks contributions made by AI assistants (primarily Claude) vers
   - ~70 lines: `.github/workflows/ci.yml`, the first CI workflow, the test suite on the rustcpu backend, and ~26 lines of tests so OpenCL tests skip without an OpenCL platform, #102 (2026-11-12)
   - ~45 lines of version, changelog, BUGS.md/FEATURES.md and this entry: version 1.2.0 released to PyPI (2026-11-12)
   - ~60 lines and ~31 of tests: Mako module names and the bundle SHA-256 through commonkit's hash facade, ruff bans, CI under md5 and b3 (2026-11-12)
+
+### 2026-12-29 — Missing OpenCL platform in `yapocis-tools devices` (Codex, B17, #108)
+
+Codex added a diagnostic for `PLATFORM_NOT_FOUND_KHR`, tests for all three forms of the command and a check that other OpenCL errors still propagate. The diagnostic goes to stderr so scripts reading `--list` only receive device names.
+
+**Checked:** reproduced the failure on Debian 12 without an OpenCL platform. On Windows with two OpenCL platforms, the CLI, device configuration and backend tests passed on Python 3.12 and 3.13, with six CUDA and Metal cases skipped per run.
+
 ### 2026-12-24 — Stamps and strips take atlases of rectangular cells (Claude Fable 5.2)
 
 **Asked:** the maintainer, deciding how Virtual Impressionist's lexicons of ixchel's strokes are stored (its `docs/DECISIONS.md`, round 7, S1): "One atlas per aspect class: equal rectangular cells side by side (say fine_6: cells 6 times as wide as high). The nodes gain a cell aspect argument, default 1 (today's behavior)"; then "start the cell-aspect argument in Yapocis3 graphics4 on a branch", "run on yellowfin; update rustcpu and yapocis-rs to match" and "go for 1-3" (the first being this commit and its merge).
